@@ -107,3 +107,12 @@ tasks.configureEach { task ->
         }
     }
 }
+
+tasks.configureEach { task ->
+    if (task.name.startsWith("uploadCrashlyticsMappingFile")) {
+        task.onlyIf {
+            def secrets = System.getenv("GOOGLE_SERVICES_JSON")
+            secrets != null && !secrets.trim().isEmpty()
+        }
+    }
+}

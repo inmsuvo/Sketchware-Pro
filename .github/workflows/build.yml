@@ -90,6 +90,22 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure signing keystore exists
+        shell: bash
+        run: |
+          if [ ! -f testkey.keystore ]; then
+            echo "testkey.keystore not found in repo, generating fallback testkey.keystore..."
+            keytool -genkeypair -v \
+              -keystore testkey.keystore \
+              -storepass testkey \
+              -alias testkey \
+              -keypass testkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Sketchware Pro, OU=Dev, O=Sketchware Pro, L=Unknown, ST=Unknown, C=US"
+          fi
+
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
@@ -103,7 +119,12 @@ jobs:
           (github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both'))
         env:
           SKETCHUB_API_KEY: ${{ secrets.SKETCHUB_API_KEY }}
-        run: ./gradlew assembleRelease
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            ./gradlew assembleRelease
+          else
+            ./gradlew assembleRelease -x uploadCrashlyticsMappingFileRelease
+          fi
 
       - name: Build Debug APK
         if: >
