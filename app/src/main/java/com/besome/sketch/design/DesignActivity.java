@@ -105,6 +105,7 @@ import mod.hey.studios.activity.managers.java.ManageJavaActivity;
 import mod.hey.studios.compiler.kotlin.KotlinCompilerBridge;
 import mod.hey.studios.project.custom_blocks.CustomBlocksDialog;
 import pro.sketchware.activities.settings.CodeShrinkingActivity;
+import pro.sketchware.mcp.McpManagerActivity;
 import mod.hey.studios.project.proguard.ProguardHandler;
 import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.hey.studios.util.Helper;
@@ -1066,6 +1067,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      */
     void toCodeShrinkingManager() {
         launchActivity(CodeShrinkingActivity.class, null);
+    }
+
+    void toMcpManager() {
+        launchActivity(McpManagerActivity.class, null);
     }
 
     /**

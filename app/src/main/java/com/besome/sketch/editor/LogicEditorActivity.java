@@ -2533,6 +2533,65 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         startActivity(intent);
     }
 
+    public void openDirectJavaEditor() {
+        yq yq = new yq(this, scId);
+        yq.a(jC.c(scId), jC.b(scId), jC.a(scId));
+
+        boolean isFragment = M.fileName.contains("_fragment");
+
+        String code = new Fx(M.getActivityName(), yq.N, o.getBlocks(), isViewBindingEnabled).a();
+        code = code.replaceAll("\\$className", M.getActivityName())
+                .replaceAll("\\$context", isFragment ? "getContext()" : M.getActivityName() + ".this");
+
+        String editorTitle = (eventName != null && !eventName.isEmpty() ? eventName : "Event") + ".java";
+        Intent intent = new Intent(this, SrcCodeEditor.class);
+        intent.putExtra("title", editorTitle);
+        intent.putExtra("java", "");
+        intent.putExtra("sc_id", scId);
+        intent.putExtra(SrcCodeEditor.FLAG_DIRECT_JAVA_EVENT, true);
+        intent.putExtra(SrcCodeEditor.EXTRA_INITIAL_CONTENT, code);
+        directJavaEditLauncher.launch(intent);
+    }
+
+    private void applyDirectJavaAsSourceBlock(String editedJavaCode) {
+        if (o == null || o.getRoot() == null) return;
+
+        ArrayList<BlockBean> currentBlocks = o.getBlocks();
+        if (currentBlocks != null) {
+            for (int i = currentBlocks.size() - 1; i >= 0; i--) {
+                o.a(currentBlocks.get(i), false);
+            }
+        }
+
+        if (!editedJavaCode.trim().isEmpty()) {
+            int newBlockId = Math.max(10, o.g);
+            o.g = newBlockId + 1;
+
+            BlockBean asdBean = new BlockBean(
+                    String.valueOf(newBlockId),
+                    "add source directly %s.inputOnly",
+                    " ",
+                    "",
+                    "addSourceDirectly"
+            );
+            asdBean.parameters.add(editedJavaCode);
+
+            Rs asdBlock = b(asdBean);
+            o.a(asdBlock, 0, 0);
+            asdBlock.setOnTouchListener(this);
+            o.getRoot().b(asdBlock);
+            if (!asdBlock.V.isEmpty() && asdBlock.V.get(0) instanceof Ss ss) {
+                ss.setArgValue(editedJavaCode);
+                asdBlock.m();
+            }
+        }
+
+        o.getRoot().k();
+        o.b();
+        E();
+        SketchwareUtil.toast(getString(R.string.logic_editor_direct_java_applied));
+    }
+
     public void t() {
         fa = ObjectAnimator.ofFloat(O, View.TRANSLATION_X, 0.0f);
         fa.setDuration(500L);

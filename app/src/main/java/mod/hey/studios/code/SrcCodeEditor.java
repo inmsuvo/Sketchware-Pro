@@ -392,16 +392,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         if (directJavaEvent) {
             String initial = getIntent().getStringExtra(EXTRA_INITIAL_CONTENT);
             beforeContent = initial != null ? initial : "";
-        } else         if (directJavaEvent) {
-            beforeContent = currentText;
-            Intent resultIntent = new Intent();
-            resultIntent.putExtra(EXTRA_RESULT_CODE, beforeContent);
-            setResult(Activity.RESULT_OK, resultIntent);
-            SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));
-            finish();
-            return;
-        }
-                if (directAndroidManifest) {
+        } else if (directAndroidManifest) {
             String initial = getIntent().getStringExtra(EXTRA_INITIAL_CONTENT);
             if (initial != null && !initial.trim().isEmpty()) {
                 beforeContent = initial;
@@ -504,6 +495,15 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
     public void save() {
         String currentText = binding.editor.getText().toString();
+        if (directJavaEvent) {
+            beforeContent = currentText;
+            Intent resultIntent = new Intent();
+            resultIntent.putExtra(EXTRA_RESULT_CODE, beforeContent);
+            setResult(Activity.RESULT_OK, resultIntent);
+            SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));
+            finish();
+            return;
+        }
         if (directAndroidManifest) {
             String xmlError = validateXmlSyntax(currentText);
             if (xmlError != null) {
