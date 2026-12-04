@@ -32,8 +32,46 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          lfs: true
+          lfs: false
           fetch-depth: 0
+
+      - name: Resolve Git LFS asset archives
+        shell: bash
+        run: |
+          set -e
+          POINTERS=$(grep -rl "https://git-lfs.github.com/spec/v1" app/src/main/assets || true)
+          if [ -z "$POINTERS" ]; then
+            echo "All asset archives are already real files."
+            exit 0
+          fi
+
+          echo "Detected Git LFS pointer files in app/src/main/assets:"
+          echo "$POINTERS"
+
+          # Try fetching from origin first, then fall back to upstream Sketchware-Pro LFS
+          git lfs install --local
+          git lfs fetch origin || git lfs fetch https://github.com/Sketchware-Pro/Sketchware-Pro.git || true
+          git lfs checkout || true
+
+          # Fallback direct download via GitHub media endpoint for any remaining pointer
+          REMAINING=$(grep -rl "https://git-lfs.github.com/spec/v1" app/src/main/assets || true)
+          for f in $REMAINING; do
+            echo "Downloading $f from upstream Sketchware-Pro..."
+            curl -fSL "https://media.githubusercontent.com/media/Sketchware-Pro/Sketchware-Pro/main/$f" -o "$f"
+          done
+
+          # Final verification
+          STILL_POINTERS=$(grep -rl "https://git-lfs.github.com/spec/v1" app/src/main/assets || true)
+          if [ -n "$STILL_POINTERS" ]; then
+            echo "Error: Failed to resolve LFS pointer files:"
+            echo "$STILL_POINTERS"
+            exit 1
+          fi
+
+          echo "Resolved all asset archives:"
+          for f in $POINTERS; do
+            ls -lh "$f"
+          done
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
