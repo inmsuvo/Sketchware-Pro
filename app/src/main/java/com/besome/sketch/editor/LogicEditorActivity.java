@@ -77,6 +77,7 @@ import java.io.File;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
@@ -140,6 +141,7 @@ import pro.sketchware.databinding.SearchWithRecyclerViewBinding;
 import pro.sketchware.lib.base.BaseTextWatcher;
 import pro.sketchware.menu.ExtraMenuBean;
 import pro.sketchware.utility.FilePathUtil;
+import pro.sketchware.mcp.EventBlockCodeMerger;
 import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.SvgUtils;
 
@@ -172,6 +174,7 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private ObjectAnimator U, V, ba, ca, fa, ga;
     private ExtraPaletteBlock extraPaletteBlock;
     private ViewLogicEditor viewLogicEditor;
+    private List<EventBlockCodeMerger.BlockSegment> pendingDirectEditSegments;
     private final ActivityResultLauncher<Intent> directJavaEditLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
@@ -2538,10 +2541,20 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
         yq.a(jC.c(scId), jC.b(scId), jC.a(scId));
 
         boolean isFragment = M.fileName.contains("_fragment");
+        ArrayList<BlockBean> currentBlocks = o.getBlocks();
+        pendingDirectEditSegments = EventBlockCodeMerger.extractSegments(
+                currentBlocks, M.getActivityName(), yq.N, isViewBindingEnabled, isFragment
+        );
 
-        String code = new Fx(M.getActivityName(), yq.N, o.getBlocks(), isViewBindingEnabled).a();
-        code = code.replaceAll("\\$className", M.getActivityName())
-                .replaceAll("\\$context", isFragment ? "getContext()" : M.getActivityName() + ".this");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < pendingDirectEditSegments.size(); i++) {
+            String segCode = pendingDirectEditSegments.get(i).rawCode;
+            if (!segCode.isEmpty()) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(segCode);
+            }
+        }
+        String code = sb.toString();
 
         String editorTitle = (eventName != null && !eventName.isEmpty() ? eventName : "Event") + ".java";
         Intent intent = new Intent(this, SrcCodeEditor.class);
@@ -2563,26 +2576,56 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             }
         }
 
-        if (!editedJavaCode.trim().isEmpty()) {
-            int newBlockId = Math.max(10, o.g);
-            o.g = newBlockId + 1;
+        ArrayList<BlockBean> mergedBlocks = EventBlockCodeMerger.mergeEditedJavaWithBlocks(
+                pendingDirectEditSegments, editedJavaCode, Math.max(10, o.g)
+        );
+        pendingDirectEditSegments = null;
 
-            BlockBean asdBean = new BlockBean(
-                    String.valueOf(newBlockId),
-                    "add source directly %s.inputOnly",
-                    " ",
-                    "",
-                    "addSourceDirectly"
-            );
-            asdBean.parameters.add(editedJavaCode);
-
-            Rs asdBlock = b(asdBean);
-            o.a(asdBlock, 0, 0);
-            asdBlock.setOnTouchListener(this);
-            o.getRoot().b(asdBlock);
-            if (!asdBlock.V.isEmpty() && asdBlock.V.get(0) instanceof Ss ss) {
-                ss.setArgValue(editedJavaCode);
-                asdBlock.m();
+        if (!mergedBlocks.isEmpty()) {
+            boolean needToFindRoot = true;
+            HashMap<Integer, Rs> blockIdsAndBlocks = new HashMap<>();
+            for (BlockBean next : mergedBlocks) {
+                Rs b2 = b(next);
+                blockIdsAndBlocks.put((Integer) b2.getTag(), b2);
+                o.g = Math.max(o.g, (Integer) b2.getTag() + 1);
+                o.a(b2, 0, 0);
+                b2.setOnTouchListener(this);
+                if (needToFindRoot) {
+                    o.getRoot().b(b2);
+                    needToFindRoot = false;
+                }
+            }
+            for (BlockBean next2 : mergedBlocks) {
+                Rs block = blockIdsAndBlocks.get(Integer.valueOf(next2.id));
+                if (block != null) {
+                    Rs subStack1RootBlock;
+                    if (next2.subStack1 >= 0 && (subStack1RootBlock = blockIdsAndBlocks.get(next2.subStack1)) != null) {
+                        block.e(subStack1RootBlock);
+                    }
+                    Rs subStack2RootBlock;
+                    if (next2.subStack2 >= 0 && (subStack2RootBlock = blockIdsAndBlocks.get(next2.subStack2)) != null) {
+                        block.f(subStack2RootBlock);
+                    }
+                    Rs nextBlock;
+                    if (next2.nextBlock >= 0 && (nextBlock = blockIdsAndBlocks.get(next2.nextBlock)) != null) {
+                        block.b(nextBlock);
+                    }
+                    for (int i = 0; i < next2.parameters.size(); i++) {
+                        if (i >= block.V.size()) break;
+                        String parameter = next2.parameters.get(i);
+                        if (parameter != null && !parameter.isEmpty()) {
+                            if (parameter.charAt(0) == '@') {
+                                Rs parameterBlock = blockIdsAndBlocks.get(Integer.valueOf(parameter.substring(1)));
+                                if (parameterBlock != null && block.V.get(i) instanceof Ts ts) {
+                                    block.a(ts, parameterBlock);
+                                }
+                            } else if (block.V.get(i) instanceof Ss ss) {
+                                ss.setArgValue(parameter);
+                                block.m();
+                            }
+                        }
+                    }
+                }
             }
         }
 

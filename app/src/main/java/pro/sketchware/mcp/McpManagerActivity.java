@@ -3,6 +3,8 @@ package pro.sketchware.mcp;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -10,6 +12,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -17,6 +20,7 @@ import com.besome.sketch.lib.base.BaseAppCompatActivity;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -29,9 +33,14 @@ import pro.sketchware.utility.SketchwareUtil;
 public class McpManagerActivity extends BaseAppCompatActivity
         implements McpActionLog.Listener, SketchwareMcpServer.StatusListener {
 
+    private static final String PREFS_NAME = "sketchware_mcp_prefs";
+    private static final String KEY_API_KEY = "mcp_api_key";
+    private static final String KEY_PORT = "mcp_port";
+
     private ActivityMcpManagerBinding binding;
     private String scId;
     private ActionLogAdapter adapter;
+    private SharedPreferences prefs;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
     @Override
@@ -41,6 +50,7 @@ public class McpManagerActivity extends BaseAppCompatActivity
         setContentView(binding.getRoot());
 
         scId = getIntent().getStringExtra("sc_id");
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 
         setSupportActionBar(binding.toolbar);
         if (getSupportActionBar() != null) {
@@ -49,23 +59,42 @@ public class McpManagerActivity extends BaseAppCompatActivity
         }
         binding.toolbar.setNavigationOnClickListener(v -> onBackPressed());
 
-        adapter = new ActionLogAdapter(entry -> confirmAndUndo(entry));
+        adapter = new ActionLogAdapter(this::confirmAndUndo);
         binding.actionLogRecycler.setLayoutManager(new LinearLayoutManager(this));
         binding.actionLogRecycler.setAdapter(adapter);
 
+        String savedKey = prefs.getString(KEY_API_KEY, "");
+        if (savedKey == null || savedKey.isEmpty()) {
+            savedKey = generateApiKey();
+            prefs.edit().putString(KEY_API_KEY, savedKey).apply();
+        }
+        int savedPort = prefs.getInt(KEY_PORT, SketchwareMcpServer.DEFAULT_PORT);
+
         SketchwareMcpServer server = SketchwareMcpServer.getInstance();
-        binding.portInput.setText(String.valueOf(server.getPort()));
+        binding.portInput.setText(String.valueOf(server.isRunning() ? server.getPort() : savedPort));
+        binding.apiKeyInput.setText(server.isRunning() ? server.getApiKey() : savedKey);
 
         binding.btnToggleServer.setOnClickListener(v -> toggleServer());
+        binding.btnRegenKey.setOnClickListener(v -> {
+            if (server.isRunning()) {
+                SketchwareUtil.toast("Stop server first to change API key");
+                return;
+            }
+            String fresh = generateApiKey();
+            binding.apiKeyInput.setText(fresh);
+            prefs.edit().putString(KEY_API_KEY, fresh).apply();
+            SketchwareUtil.toast("New API key generated");
+        });
         binding.btnCopyUrl.setOnClickListener(v -> copyText("MCP Endpoint", server.getEndpointUrl()));
+        binding.btnCopyKey.setOnClickListener(v -> copyText("X-API-Key", currentApiKeyText()));
         binding.btnCopyConfig.setOnClickListener(v -> {
+            String key = currentApiKeyText();
             String json = "{\n  \"mcpServers\": {\n    \"sketchware-pro\": {\n      \"url\": \""
-                    + server.getEndpointUrl() + "\"\n    }\n  }\n}";
+                    + server.getEndpointUrl() + "\",\n      \"headers\": {\n        \"X-API-Key\": \""
+                    + key + "\"\n      }\n    }\n  }\n}";
             copyText("MCP Config", json);
         });
-        binding.btnClearLog.setOnClickListener(v -> {
-            ioExecutor.execute(() -> McpActionLog.clear(scId));
-        });
+        binding.btnClearLog.setOnClickListener(v -> ioExecutor.execute(() -> McpActionLog.clear(scId)));
 
         McpActionLog.addListener(this);
         server.addStatusListener(this);
@@ -82,10 +111,26 @@ public class McpManagerActivity extends BaseAppCompatActivity
         ioExecutor.shutdown();
     }
 
+    private String currentApiKeyText() {
+        return binding.apiKeyInput.getText() != null ? binding.apiKeyInput.getText().toString().trim() : "";
+    }
+
+    private static String generateApiKey() {
+        byte[] bytes = new byte[12];
+        new SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder("swp_");
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+
     private void toggleServer() {
         SketchwareMcpServer server = SketchwareMcpServer.getInstance();
         if (server.isRunning()) {
-            ioExecutor.execute(server::stop);
+            Intent stopIntent = new Intent(this, McpServerService.class);
+            stopIntent.setAction(McpServerService.ACTION_STOP);
+            startService(stopIntent);
             return;
         }
         int port = SketchwareMcpServer.DEFAULT_PORT;
@@ -100,33 +145,32 @@ public class McpManagerActivity extends BaseAppCompatActivity
             SketchwareUtil.toastError("Invalid port number");
             return;
         }
-        final int finalPort = port;
-        ioExecutor.execute(() -> {
-            try {
-                server.start(scId, finalPort);
-                runOnUiThread(() -> SketchwareUtil.toast("MCP Server started on 127.0.0.1:" + finalPort));
-            } catch (Exception e) {
-                runOnUiThread(() -> SketchwareUtil.toastError("Failed to start MCP Server: " + e.getMessage()));
-            }
-        });
+        String key = currentApiKeyText();
+        prefs.edit().putInt(KEY_PORT, port).putString(KEY_API_KEY, key).apply();
+
+        Intent startIntent = new Intent(this, McpServerService.class);
+        startIntent.setAction(McpServerService.ACTION_START);
+        startIntent.putExtra(McpServerService.EXTRA_SC_ID, scId);
+        startIntent.putExtra(McpServerService.EXTRA_PORT, port);
+        startIntent.putExtra(McpServerService.EXTRA_API_KEY, key);
+        ContextCompat.startForegroundService(this, startIntent);
+        SketchwareUtil.toast("Starting MCP Service on 127.0.0.1:" + port);
     }
 
     private void confirmAndUndo(McpActionLog.Entry entry) {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Undo Action?")
                 .setMessage("Revert \"" + entry.tool + "\" (" + entry.summary + ") and restore previous files?")
-                .setPositiveButton("Undo", (d, w) -> {
-                    ioExecutor.execute(() -> {
-                        String err = McpActionLog.undo(scId, entry.id);
-                        runOnUiThread(() -> {
-                            if (err == null) {
-                                SketchwareUtil.toast("Action undone & files restored");
-                            } else {
-                                SketchwareUtil.toastError(err);
-                            }
-                        });
+                .setPositiveButton("Undo", (d, w) -> ioExecutor.execute(() -> {
+                    String err = McpActionLog.undo(scId, entry.id);
+                    runOnUiThread(() -> {
+                        if (err == null) {
+                            SketchwareUtil.toast("Action undone & files restored");
+                        } else {
+                            SketchwareUtil.toastError(err);
+                        }
                     });
-                })
+                }))
                 .setNegativeButton(R.string.common_word_cancel, null)
                 .show();
     }
@@ -135,10 +179,12 @@ public class McpManagerActivity extends BaseAppCompatActivity
         SketchwareMcpServer server = SketchwareMcpServer.getInstance();
         boolean running = server.isRunning();
         binding.serverStatusText.setText(running
-                ? "RUNNING • " + server.getEndpointUrl()
+                ? "RUNNING (Foreground Service) • " + server.getEndpointUrl()
                 : "STOPPED • Localhost 127.0.0.1");
         binding.btnToggleServer.setText(running ? R.string.mcp_manager_stop : R.string.mcp_manager_start);
         binding.portInput.setEnabled(!running);
+        binding.apiKeyInput.setEnabled(!running);
+        binding.btnRegenKey.setEnabled(!running);
     }
 
     private void reloadLog() {

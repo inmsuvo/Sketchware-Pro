@@ -13,20 +13,23 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
  * Embedded localhost MCP (Model Context Protocol) JSON-RPC 2.0 server.
- * Listens on 127.0.0.1:<port> with endpoints:
- *  - POST /mcp       (Streamable HTTP MCP JSON-RPC 2.0)
- *  - POST /messages  (SSE-compatible JSON-RPC 2.0)
- *  - GET  /health    (Server status JSON)
+ * Supports:
+ *  - Streamable HTTP (POST/DELETE /mcp), POST /messages, GET /health
+ *  - Authentication via X-API-Key, Authorization: Bearer <key>, or ?api_key=<key>
+ *  - Full Browser CORS (Access-Control-Allow-Origin, Access-Control-Expose-Headers: Mcp-Session-Id,
+ *    Access-Control-Allow-Private-Network: true)
  */
 public final class SketchwareMcpServer {
 
@@ -45,6 +48,8 @@ public final class SketchwareMcpServer {
     private volatile boolean running;
     private volatile int currentPort = DEFAULT_PORT;
     private volatile String activeScId;
+    private volatile String apiKey = "";
+    private volatile String sessionId = UUID.randomUUID().toString();
 
     private SketchwareMcpServer() {
     }
@@ -75,13 +80,20 @@ public final class SketchwareMcpServer {
         return activeScId;
     }
 
+    public String getApiKey() {
+        return apiKey;
+    }
+
     public String getEndpointUrl() {
         return "http://127.0.0.1:" + currentPort + "/mcp";
     }
 
-    public synchronized void start(String scId, int port) throws IOException {
+    public synchronized void start(String scId, int port, String authApiKey) throws IOException {
+        String normalizedKey = authApiKey != null ? authApiKey.trim() : "";
         if (running) {
-            if (port == currentPort && scId != null && scId.equals(activeScId)) {
+            if (port == currentPort
+                    && scId != null && scId.equals(activeScId)
+                    && normalizedKey.equals(this.apiKey)) {
                 notifyStatus(null);
                 return;
             }
@@ -89,6 +101,8 @@ public final class SketchwareMcpServer {
         }
         this.activeScId = scId;
         this.currentPort = port;
+        this.apiKey = normalizedKey;
+        this.sessionId = UUID.randomUUID().toString();
         this.serverSocket = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"));
         this.workerPool = Executors.newCachedThreadPool();
         this.running = true;
@@ -103,10 +117,7 @@ public final class SketchwareMcpServer {
                     } else {
                         client.close();
                     }
-                } catch (IOException e) {
-                    if (running) {
-                        // Ignore transient socket close errors on shutdown
-                    }
+                } catch (IOException ignored) {
                 }
             }
         }, "Sketchware-MCP-Accept");
@@ -140,9 +151,30 @@ public final class SketchwareMcpServer {
         }
     }
 
+    private boolean isAuthorized(Map<String, String> headers, Map<String, String> queryParams) {
+        String expected = this.apiKey;
+        if (expected == null || expected.isEmpty()) {
+            return true;
+        }
+        String xApiKey = headers.get("x-api-key");
+        if (expected.equals(xApiKey)) {
+            return true;
+        }
+        String auth = headers.get("authorization");
+        if (auth != null) {
+            if (auth.equals(expected)) return true;
+            if (auth.regionMatches(true, 0, "Bearer ", 0, 7)
+                    && expected.equals(auth.substring(7).trim())) {
+                return true;
+            }
+        }
+        String qKey = queryParams.get("api_key");
+        return expected.equals(qKey);
+    }
+
     private void handleClient(Socket socket) {
         try (Socket s = socket) {
-            s.setSoTimeout(300_000); // Allow long builds (up to 5 minutes)
+            s.setSoTimeout(300_000);
             BufferedInputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
 
@@ -152,9 +184,14 @@ public final class SketchwareMcpServer {
             String[] parts = requestLine.split(" ");
             if (parts.length < 2) return;
             String method = parts[0].toUpperCase(Locale.US);
-            String path = parts[1];
-            int qIdx = path.indexOf('?');
-            if (qIdx >= 0) path = path.substring(0, qIdx);
+            String rawPath = parts[1];
+            String path = rawPath;
+            Map<String, String> queryParams = new HashMap<>();
+            int qIdx = rawPath.indexOf('?');
+            if (qIdx >= 0) {
+                path = rawPath.substring(0, qIdx);
+                parseQuery(rawPath.substring(qIdx + 1), queryParams);
+            }
 
             Map<String, String> headers = new HashMap<>();
             String headerLine;
@@ -166,8 +203,14 @@ public final class SketchwareMcpServer {
                 }
             }
 
+            String activeSession = headers.get("mcp-session-id");
+            if (activeSession == null || activeSession.isEmpty()) {
+                activeSession = this.sessionId;
+            }
+
+            // CORS preflight must always succeed without auth
             if ("OPTIONS".equals(method)) {
-                writeHttpResponse(out, 204, "No Content", "text/plain", new byte[0]);
+                writeHttpResponse(out, 204, "No Content", "text/plain", new byte[0], activeSession);
                 return;
             }
 
@@ -178,9 +221,25 @@ public final class SketchwareMcpServer {
                 health.addProperty("sc_id", activeScId);
                 health.addProperty("port", currentPort);
                 health.addProperty("endpoint", getEndpointUrl());
+                health.addProperty("auth_required", apiKey != null && !apiKey.isEmpty());
                 health.addProperty("auto_approve", true);
                 health.addProperty("tools_count", McpToolExecutor.listTools().size());
-                writeHttpResponse(out, 200, "OK", "application/json", GSON.toJson(health).getBytes(StandardCharsets.UTF_8));
+                writeHttpResponse(out, 200, "OK", "application/json",
+                        GSON.toJson(health).getBytes(StandardCharsets.UTF_8), activeSession);
+                return;
+            }
+
+            // Verify X-API-Key / Bearer authentication for all MCP endpoints
+            if (!isAuthorized(headers, queryParams)) {
+                writeHttpResponse(out, 401, "Unauthorized", "application/json",
+                        "{\"error\":\"Unauthorized: provide valid X-API-Key or Authorization: Bearer token\"}"
+                                .getBytes(StandardCharsets.UTF_8), activeSession);
+                return;
+            }
+
+            if ("DELETE".equals(method) && "/mcp".equals(path)) {
+                writeHttpResponse(out, 200, "OK", "application/json",
+                        "{\"status\":\"session_closed\"}".getBytes(StandardCharsets.UTF_8), activeSession);
                 return;
             }
 
@@ -198,15 +257,17 @@ public final class SketchwareMcpServer {
             if ("POST".equals(method) && ("/mcp".equals(path) || "/messages".equals(path) || "/".equals(path))) {
                 String jsonResponse = handleJsonRpc(body);
                 if (jsonResponse == null) {
-                    writeHttpResponse(out, 202, "Accepted", "application/json", new byte[0]);
+                    writeHttpResponse(out, 202, "Accepted", "application/json", new byte[0], activeSession);
                 } else {
-                    writeHttpResponse(out, 200, "OK", "application/json", jsonResponse.getBytes(StandardCharsets.UTF_8));
+                    writeHttpResponse(out, 200, "OK", "application/json",
+                            jsonResponse.getBytes(StandardCharsets.UTF_8), activeSession);
                 }
                 return;
             }
 
             writeHttpResponse(out, 404, "Not Found", "application/json",
-                    "{\"error\":\"Not found. Use POST /mcp or GET /health\"}".getBytes(StandardCharsets.UTF_8));
+                    "{\"error\":\"Not found. Use POST /mcp or GET /health\"}".getBytes(StandardCharsets.UTF_8),
+                    activeSession);
         } catch (Exception ignored) {
         }
     }
@@ -222,7 +283,7 @@ public final class SketchwareMcpServer {
                     : new JsonObject();
 
             if (method.startsWith("notifications/")) {
-                return null; // Notifications expect no JSON-RPC response body
+                return null;
             }
 
             JsonObject result;
@@ -235,7 +296,7 @@ public final class SketchwareMcpServer {
                     result.add("capabilities", caps);
                     JsonObject serverInfo = new JsonObject();
                     serverInfo.addProperty("name", "sketchware-pro-mcp");
-                    serverInfo.addProperty("version", "1.0.0");
+                    serverInfo.addProperty("version", "1.1.0");
                     result.add("serverInfo", serverInfo);
                     break;
                 }
@@ -282,13 +343,39 @@ public final class SketchwareMcpServer {
         return GSON.toJson(resp);
     }
 
-    private static void writeHttpResponse(OutputStream out, int code, String status, String contentType, byte[] body) throws IOException {
+    private static void parseQuery(String query, Map<String, String> out) {
+        if (query == null || query.isEmpty()) return;
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) {
+                try {
+                    String k = URLDecoder.decode(pair.substring(0, eq), "UTF-8");
+                    String v = URLDecoder.decode(pair.substring(eq + 1), "UTF-8");
+                    out.put(k, v);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private static void writeHttpResponse(
+            OutputStream out,
+            int code,
+            String status,
+            String contentType,
+            byte[] body,
+            String mcpSessionId
+    ) throws IOException {
         String header = "HTTP/1.1 " + code + " " + status + "\r\n"
                 + "Content-Type: " + contentType + "; charset=utf-8\r\n"
                 + "Content-Length: " + body.length + "\r\n"
                 + "Access-Control-Allow-Origin: *\r\n"
-                + "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-                + "Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id\r\n"
+                + "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
+                + "Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, Mcp-Session-Id, MCP-Protocol-Version, Accept\r\n"
+                + "Access-Control-Expose-Headers: Mcp-Session-Id, MCP-Protocol-Version\r\n"
+                + "Access-Control-Allow-Private-Network: true\r\n"
+                + "Mcp-Session-Id: " + (mcpSessionId != null ? mcpSessionId : "") + "\r\n"
+                + "MCP-Protocol-Version: 2024-11-05\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(header.getBytes(StandardCharsets.US_ASCII));
         if (body.length > 0) out.write(body);
