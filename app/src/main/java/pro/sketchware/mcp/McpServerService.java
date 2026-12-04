@@ -43,6 +43,7 @@ public class McpServerService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            CloudflareTunnelManager.getInstance().stop();
             SketchwareMcpServer.getInstance().stop();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
@@ -75,6 +76,7 @@ public class McpServerService extends Service {
 
     @Override
     public void onDestroy() {
+        CloudflareTunnelManager.getInstance().stop();
         SketchwareMcpServer.getInstance().stop();
         executor.shutdownNow();
         super.onDestroy();

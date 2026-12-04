@@ -31,7 +31,7 @@ import pro.sketchware.databinding.ActivityMcpManagerBinding;
 import pro.sketchware.utility.SketchwareUtil;
 
 public class McpManagerActivity extends BaseAppCompatActivity
-        implements McpActionLog.Listener, SketchwareMcpServer.StatusListener {
+        implements McpActionLog.Listener, SketchwareMcpServer.StatusListener, CloudflareTunnelManager.Listener {
 
     private static final String PREFS_NAME = "sketchware_mcp_prefs";
     private static final String KEY_API_KEY = "mcp_api_key";
@@ -75,6 +75,7 @@ public class McpManagerActivity extends BaseAppCompatActivity
         binding.apiKeyInput.setText(server.isRunning() ? server.getApiKey() : savedKey);
 
         binding.btnToggleServer.setOnClickListener(v -> toggleServer());
+        binding.btnToggleTunnel.setOnClickListener(v -> toggleTunnel());
         binding.btnRegenKey.setOnClickListener(v -> {
             if (server.isRunning()) {
                 SketchwareUtil.toast("Stop server first to change API key");
@@ -85,12 +86,18 @@ public class McpManagerActivity extends BaseAppCompatActivity
             prefs.edit().putString(KEY_API_KEY, fresh).apply();
             SketchwareUtil.toast("New API key generated");
         });
-        binding.btnCopyUrl.setOnClickListener(v -> copyText("MCP Endpoint", server.getEndpointUrl()));
+        binding.btnCopyUrl.setOnClickListener(v -> {
+            String pub = CloudflareTunnelManager.getInstance().getPublicMcpUrl();
+            String url = !pub.isEmpty() ? pub : server.getEndpointUrl();
+            copyText("MCP Endpoint", url);
+        });
         binding.btnCopyKey.setOnClickListener(v -> copyText("X-API-Key", currentApiKeyText()));
         binding.btnCopyConfig.setOnClickListener(v -> {
+            String pub = CloudflareTunnelManager.getInstance().getPublicMcpUrl();
+            String url = !pub.isEmpty() ? pub : server.getEndpointUrl();
             String key = currentApiKeyText();
             String json = "{\n  \"mcpServers\": {\n    \"sketchware-pro\": {\n      \"url\": \""
-                    + server.getEndpointUrl() + "\",\n      \"headers\": {\n        \"X-API-Key\": \""
+                    + url + "\",\n      \"headers\": {\n        \"X-API-Key\": \""
                     + key + "\"\n      }\n    }\n  }\n}";
             copyText("MCP Config", json);
         });
@@ -98,8 +105,10 @@ public class McpManagerActivity extends BaseAppCompatActivity
 
         McpActionLog.addListener(this);
         server.addStatusListener(this);
+        CloudflareTunnelManager.getInstance().addListener(this);
 
         updateServerUi();
+        updateTunnelUi();
         reloadLog();
     }
 
@@ -108,11 +117,22 @@ public class McpManagerActivity extends BaseAppCompatActivity
         super.onDestroy();
         McpActionLog.removeListener(this);
         SketchwareMcpServer.getInstance().removeStatusListener(this);
+        CloudflareTunnelManager.getInstance().removeListener(this);
         ioExecutor.shutdown();
     }
 
     private String currentApiKeyText() {
         return binding.apiKeyInput.getText() != null ? binding.apiKeyInput.getText().toString().trim() : "";
+    }
+
+    private int parsePortOrDefault() {
+        try {
+            String raw = binding.portInput.getText() != null ? binding.portInput.getText().toString().trim() : "";
+            int p = raw.isEmpty() ? SketchwareMcpServer.DEFAULT_PORT : Integer.parseInt(raw);
+            return (p >= 1024 && p <= 65535) ? p : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static String generateApiKey() {
@@ -125,6 +145,17 @@ public class McpManagerActivity extends BaseAppCompatActivity
         return sb.toString();
     }
 
+    private void startServerService(int port) {
+        String key = currentApiKeyText();
+        prefs.edit().putInt(KEY_PORT, port).putString(KEY_API_KEY, key).apply();
+        Intent startIntent = new Intent(this, McpServerService.class);
+        startIntent.setAction(McpServerService.ACTION_START);
+        startIntent.putExtra(McpServerService.EXTRA_SC_ID, scId);
+        startIntent.putExtra(McpServerService.EXTRA_PORT, port);
+        startIntent.putExtra(McpServerService.EXTRA_API_KEY, key);
+        ContextCompat.startForegroundService(this, startIntent);
+    }
+
     private void toggleServer() {
         SketchwareMcpServer server = SketchwareMcpServer.getInstance();
         if (server.isRunning()) {
@@ -133,28 +164,30 @@ public class McpManagerActivity extends BaseAppCompatActivity
             startService(stopIntent);
             return;
         }
-        int port = SketchwareMcpServer.DEFAULT_PORT;
-        try {
-            String raw = binding.portInput.getText() != null ? binding.portInput.getText().toString().trim() : "";
-            if (!raw.isEmpty()) port = Integer.parseInt(raw);
-            if (port < 1024 || port > 65535) {
-                SketchwareUtil.toastError("Port must be between 1024 and 65535");
-                return;
-            }
-        } catch (NumberFormatException e) {
-            SketchwareUtil.toastError("Invalid port number");
+        int port = parsePortOrDefault();
+        if (port < 0) {
+            SketchwareUtil.toastError("Port must be between 1024 and 65535");
             return;
         }
-        String key = currentApiKeyText();
-        prefs.edit().putInt(KEY_PORT, port).putString(KEY_API_KEY, key).apply();
-
-        Intent startIntent = new Intent(this, McpServerService.class);
-        startIntent.setAction(McpServerService.ACTION_START);
-        startIntent.putExtra(McpServerService.EXTRA_SC_ID, scId);
-        startIntent.putExtra(McpServerService.EXTRA_PORT, port);
-        startIntent.putExtra(McpServerService.EXTRA_API_KEY, key);
-        ContextCompat.startForegroundService(this, startIntent);
+        startServerService(port);
         SketchwareUtil.toast("Starting MCP Service on 127.0.0.1:" + port);
+    }
+
+    private void toggleTunnel() {
+        CloudflareTunnelManager tunnel = CloudflareTunnelManager.getInstance();
+        if (tunnel.isRunning()) {
+            tunnel.stop();
+            return;
+        }
+        int port = parsePortOrDefault();
+        if (port < 0) {
+            SketchwareUtil.toastError("Port must be between 1024 and 65535");
+            return;
+        }
+        if (!SketchwareMcpServer.getInstance().isRunning()) {
+            startServerService(port);
+        }
+        tunnel.start(this, port);
     }
 
     private void confirmAndUndo(McpActionLog.Entry entry) {
@@ -187,6 +220,12 @@ public class McpManagerActivity extends BaseAppCompatActivity
         binding.btnRegenKey.setEnabled(!running);
     }
 
+    private void updateTunnelUi() {
+        CloudflareTunnelManager tunnel = CloudflareTunnelManager.getInstance();
+        binding.tunnelStatusText.setText("Cloudflare Tunnel: " + tunnel.getStatusText());
+        binding.btnToggleTunnel.setText(tunnel.isRunning() ? "Stop Tunnel" : "Go Online (Quick Tunnel)");
+    }
+
     private void reloadLog() {
         ioExecutor.execute(() -> {
             List<McpActionLog.Entry> entries = McpActionLog.getEntries(scId);
@@ -216,6 +255,11 @@ public class McpManagerActivity extends BaseAppCompatActivity
     @Override
     public void onStatusChanged(boolean running, int port, String activeScId, String error) {
         runOnUiThread(this::updateServerUi);
+    }
+
+    @Override
+    public void onTunnelStateChanged(boolean running, String statusText, String publicBaseUrl) {
+        runOnUiThread(this::updateTunnelUi);
     }
 
     private interface UndoClickListener {

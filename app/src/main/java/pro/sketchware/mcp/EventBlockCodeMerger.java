@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 import a.a.a.Fx;
-import a.a.a.Lx;
+import a.a.a.jq;
 
 /**
  * Splits an event's BlockBean graph into top-level statement block subtrees,
@@ -47,7 +47,7 @@ public final class EventBlockCodeMerger {
     public static List<BlockSegment> extractSegments(
             ArrayList<BlockBean> allBlocks,
             String activityName,
-            Lx lx,
+            jq jqVar,
             boolean isViewBindingEnabled,
             boolean isFragment
     ) {
@@ -108,7 +108,7 @@ public final class EventBlockCodeMerger {
             ArrayList<BlockBean> subtree = new ArrayList<>();
             collectSubtree(curr, byId, subtree, new HashSet<>(), true);
 
-            String code = new Fx(activityName, lx, subtree, isViewBindingEnabled).a();
+            String code = new Fx(activityName, jqVar, subtree, isViewBindingEnabled).a();
             if (code == null) code = "";
             code = code.replaceAll("\\$className", activityName)
                     .replaceAll("\\$context", isFragment ? "getContext()" : activityName + ".this");
