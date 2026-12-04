@@ -123,6 +123,7 @@ import mod.jbk.util.BlockUtil;
 import mod.jbk.util.LogUtil;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.R;
+import mod.hey.studios.code.SrcCodeEditor;
 import pro.sketchware.activities.editor.view.CodeViewerActivity;
 import pro.sketchware.activities.resourceseditor.ResourcesEditorActivity;
 import pro.sketchware.databinding.ImagePickerItemBinding;
@@ -139,6 +140,7 @@ import pro.sketchware.databinding.SearchWithRecyclerViewBinding;
 import pro.sketchware.lib.base.BaseTextWatcher;
 import pro.sketchware.menu.ExtraMenuBean;
 import pro.sketchware.utility.FilePathUtil;
+import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.SvgUtils;
 
 @SuppressLint({"ClickableViewAccessibility", "RtlHardcoded", "SetTextI18n", "DefaultLocale"})
@@ -170,6 +172,15 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
     private ObjectAnimator U, V, ba, ca, fa, ga;
     private ExtraPaletteBlock extraPaletteBlock;
     private ViewLogicEditor viewLogicEditor;
+    private final ActivityResultLauncher<Intent> directJavaEditLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    String editedCode = result.getData().getStringExtra(SrcCodeEditor.EXTRA_RESULT_CODE);
+                    if (editedCode != null) {
+                        applyDirectJavaAsSourceBlock(editedCode);
+                    }
+                }
+            });
     private ViewDummy dummy;
     private PaletteSelector paletteSelector;
     private final ActivityResultLauncher<Intent> openResourcesEditor = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -2029,6 +2040,8 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             redo();
         } else if (itemId == R.id.menu_logic_undo) {
             undo();
+        } else if (itemId == R.id.menu_logic_direct_java_edit) {
+            openDirectJavaEditor();
         } else if (itemId == R.id.menu_logic_showsource) {
             showSourceCode();
         }

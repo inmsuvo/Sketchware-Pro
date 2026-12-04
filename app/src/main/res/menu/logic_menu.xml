@@ -2,6 +2,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/menu_logic_direct_java_edit"
+        android:icon="@drawable/ic_mtrl_edit"
+        android:orderInCategory="99"
+        android:title="@string/logic_editor_direct_java_edit"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/menu_logic_showsource"
         android:icon="@drawable/ic_mtrl_code"
         android:orderInCategory="100"

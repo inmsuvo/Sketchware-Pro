@@ -27,12 +27,14 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
 /**
- * Performs a 3-way semantic XML merge for AndroidManifest.xml:
+ * Full 3-way semantic XML merge for AndroidManifest.xml (base + edited + currentAuto):
  * - Preserves all user additions and edits in {@code editedXml}.
- * - Respects user deletions: anything present in {@code baseXml} but removed from {@code editedXml}
- *   will NOT be re-added even if it still exists in {@code currentAutoXml}.
- * - Automatically merges newly auto-generated attributes and elements from {@code currentAutoXml}
- *   that were not present in {@code baseXml}.
+ * - Respects user deletions: anything in {@code baseXml} removed from {@code editedXml}
+ *   will NOT be re-added from {@code currentAutoXml}.
+ * - Automatically adds new items/attributes generated in {@code currentAutoXml} (absent in {@code baseXml}).
+ * - Automatically removes items/attributes that Sketchware Pro removed from {@code currentAutoXml}
+ *   as long as the user did not modify them (e.g., unchecking a permission in Permission Manager).
+ * - Automatically updates untouched items/attributes when {@code currentAutoXml} changes them.
  */
 public final class ManifestXmlMerger {
 
@@ -49,7 +51,6 @@ public final class ManifestXmlMerger {
             return editedXml;
         }
         if (baseXml == null || baseXml.trim().isEmpty()) {
-            // Without a recorded baseline, treat currentAutoXml as the baseline so user edits stay intact.
             return editedXml;
         }
 
@@ -66,15 +67,14 @@ public final class ManifestXmlMerger {
                 return editedXml;
             }
 
-            // 1. Merge root <manifest> attributes
+            // 1. 3-way merge root <manifest> attributes
             mergeAttributes(baseRoot, editedRoot, autoRoot);
 
-            // 2. Merge top-level children of <manifest> (permissions, queries, uses-feature, application, etc.)
+            // 2. 3-way merge top-level children of <manifest> (permissions, queries, uses-feature, application, etc.)
             mergeChildren(editedDoc, baseRoot, editedRoot, autoRoot, true);
 
             return serializeXml(editedDoc);
         } catch (Exception e) {
-            // If user saved non-well-formed XML, fall back safely without crashing build
             return editedXml;
         }
     }
@@ -84,6 +84,7 @@ public final class ManifestXmlMerger {
         Map<String, AttrInfo> editedAttrs = collectAttributes(editedEl);
         Map<String, AttrInfo> autoAttrs = collectAttributes(autoEl);
 
+        // A. Handle additions and updates from currentAuto
         for (Map.Entry<String, AttrInfo> entry : autoAttrs.entrySet()) {
             String key = entry.getKey();
             AttrInfo autoAttr = entry.getValue();
@@ -91,17 +92,28 @@ public final class ManifestXmlMerger {
             AttrInfo editedAttr = editedAttrs.get(key);
 
             if (editedAttr == null) {
-                // Absent in user's edited XML:
-                // Only add if it was NOT in base (meaning Sketchware Pro newly auto-added it).
-                // If it WAS in base, the user intentionally deleted it -> do NOT re-add.
+                // Absent in user's edited XML: only add if absent in base (newly auto-added).
                 if (baseAttr == null) {
                     setAttribute(editedEl, autoAttr);
                 }
             } else if (baseAttr != null
                     && editedAttr.value.equals(baseAttr.value)
                     && !autoAttr.value.equals(baseAttr.value)) {
-                // User never modified this attribute, and auto-generator updated its value
+                // User never modified this attribute, and auto-generator updated it.
                 setAttribute(editedEl, autoAttr);
+            }
+        }
+
+        // B. Handle removals by Sketchware Pro: if attr was in base, unchanged in edited,
+        //    and removed from currentAuto -> remove it from editedEl.
+        for (Map.Entry<String, AttrInfo> entry : editedAttrs.entrySet()) {
+            String key = entry.getKey();
+            if (!autoAttrs.containsKey(key)) {
+                AttrInfo baseAttr = baseAttrs.get(key);
+                AttrInfo editedAttr = entry.getValue();
+                if (baseAttr != null && editedAttr.value.equals(baseAttr.value)) {
+                    removeAttribute(editedEl, editedAttr);
+                }
             }
         }
     }
@@ -121,9 +133,26 @@ public final class ManifestXmlMerger {
             editedMap.putIfAbsent(elementKey(el), el);
         }
 
-        // Track keys already handled so duplicate auto entries aren't added twice
-        Set<String> addedKeys = new HashSet<>();
+        Map<String, Element> autoMap = new HashMap<>();
+        for (Element el : autoChildren) {
+            autoMap.putIfAbsent(elementKey(el), el);
+        }
 
+        // A. Remove elements that Sketchware Pro removed from currentAuto,
+        //    ONLY if the user never modified them (identical to base).
+        for (Element editedChild : editedChildren) {
+            String key = elementKey(editedChild);
+            if (!autoMap.containsKey(key)) {
+                Element baseChild = baseMap.get(key);
+                if (baseChild != null && canonicalSignature(editedChild).equals(canonicalSignature(baseChild))) {
+                    editedParent.removeChild(editedChild);
+                    editedMap.remove(key);
+                }
+            }
+        }
+
+        // B. Merge additions, updates, and nested <application> children from currentAuto
+        Set<String> addedKeys = new HashSet<>();
         for (Element autoChild : autoChildren) {
             String key = elementKey(autoChild);
             Element baseChild = baseMap.get(key);
@@ -134,9 +163,17 @@ public final class ManifestXmlMerger {
                     mergeAttributes(baseChild, editedChild, autoChild);
                     mergeChildren(editedDoc, baseChild, editedChild, autoChild, false);
                 } else if (baseChild != null) {
-                    // For matched component elements (e.g. activity/service/receiver/provider),
-                    // merge only newly auto-added attributes while respecting user edits & deletions.
-                    mergeAttributes(baseChild, editedChild, autoChild);
+                    String baseSig = canonicalSignature(baseChild);
+                    String editedSig = canonicalSignature(editedChild);
+                    String autoSig = canonicalSignature(autoChild);
+                    if (editedSig.equals(baseSig) && !autoSig.equals(baseSig)) {
+                        // User never touched this element, and Sketchware Pro updated it -> apply update
+                        Node imported = editedDoc.importNode(autoChild, true);
+                        editedParent.replaceChild(imported, editedChild);
+                    } else {
+                        // User modified this element -> preserve their edits, only merge untouched/new attributes
+                        mergeAttributes(baseChild, editedChild, autoChild);
+                    }
                 }
             } else {
                 // Element does not exist in user's edited XML:
@@ -224,7 +261,7 @@ public final class ManifestXmlMerger {
             String ns = a.getNamespaceURI();
             String local = a.getLocalName() != null ? a.getLocalName() : a.getNodeName();
             String key = (ns != null ? ns + ":" : "") + local;
-            map.put(key, new AttrInfo(ns, a.getNodeName(), a.getNodeValue()));
+            map.put(key, new AttrInfo(ns, local, a.getNodeName(), a.getNodeValue()));
         }
         return map;
     }
@@ -234,6 +271,14 @@ public final class ManifestXmlMerger {
             el.setAttributeNS(info.namespaceUri, info.qualifiedName, info.value);
         } else {
             el.setAttribute(info.qualifiedName, info.value);
+        }
+    }
+
+    private static void removeAttribute(Element el, AttrInfo info) {
+        if (info.namespaceUri != null) {
+            el.removeAttributeNS(info.namespaceUri, info.localName);
+        } else {
+            el.removeAttribute(info.qualifiedName);
         }
     }
 
@@ -269,11 +314,13 @@ public final class ManifestXmlMerger {
 
     private static final class AttrInfo {
         final String namespaceUri;
+        final String localName;
         final String qualifiedName;
         final String value;
 
-        AttrInfo(String namespaceUri, String qualifiedName, String value) {
+        AttrInfo(String namespaceUri, String localName, String qualifiedName, String value) {
             this.namespaceUri = namespaceUri;
+            this.localName = localName;
             this.qualifiedName = qualifiedName;
             this.value = value;
         }

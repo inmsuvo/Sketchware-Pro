@@ -76,6 +76,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     public static final String FLAG_DIRECT_ANDROID_MANIFEST = "direct_android_manifest";
     public static final String EXTRA_INITIAL_CONTENT = "initial_content";
     public static final String EXTRA_AUTO_BASE_CONTENT = "auto_base_content";
+    public static final String FLAG_DIRECT_JAVA_EVENT = "direct_java_event";
+    public static final String EXTRA_RESULT_CODE = "result_code";
     public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = List.of(
             new Pair<>("Default", EditorColorScheme.class),
             new Pair<>("Darcula", SchemeDarcula.class),
@@ -112,6 +114,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     private CodeEditorHsBinding binding;
     private boolean fromAndroidManifest;
     private boolean directAndroidManifest;
+    private boolean directJavaEvent;
     private String scId;
     private String activityName;
 
@@ -363,6 +366,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
         fromAndroidManifest = getIntent().getBooleanExtra(FLAG_FROM_ANDROID_MANIFEST, false);
         directAndroidManifest = getIntent().getBooleanExtra(FLAG_DIRECT_ANDROID_MANIFEST, false);
+        directJavaEvent = getIntent().getBooleanExtra(FLAG_DIRECT_JAVA_EVENT, false);
         String title = getIntent().getStringExtra("title");
         scId = getIntent().getStringExtra("sc_id");
         activityName = getIntent().getStringExtra("activity_name");
@@ -385,7 +389,19 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             }
         }
 
-        if (directAndroidManifest) {
+        if (directJavaEvent) {
+            String initial = getIntent().getStringExtra(EXTRA_INITIAL_CONTENT);
+            beforeContent = initial != null ? initial : "";
+        } else         if (directJavaEvent) {
+            beforeContent = currentText;
+            Intent resultIntent = new Intent();
+            resultIntent.putExtra(EXTRA_RESULT_CODE, beforeContent);
+            setResult(Activity.RESULT_OK, resultIntent);
+            SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));
+            finish();
+            return;
+        }
+                if (directAndroidManifest) {
             String initial = getIntent().getStringExtra(EXTRA_INITIAL_CONTENT);
             if (initial != null && !initial.trim().isEmpty()) {
                 beforeContent = initial;

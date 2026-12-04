@@ -458,6 +458,8 @@
     <string name="manifest_injection_manifest_permissions_desc">Add custom Permissions to the app</string>
     <string name="manifest_injection_new_activity_added">New Activity added</string>
     <string name="manifest_injection_show_manifest_source">Show Manifest Source</string>
+    <string name="logic_editor_direct_java_edit">Direct Java Edit</string>
+    <string name="logic_editor_direct_java_applied">Applied to Add Source Directly block</string>
     <string name="manifest_injection_direct_editor">Direct Manifest XML Editor</string>
     <string name="manifest_injection_direct_editor_desc">Edit AndroidManifest.xml directly (auto-merges new changes)</string>
     <string name="manifest_injection_direct_editor_desc_active">Smart merge active (long-press to reset)</string>
