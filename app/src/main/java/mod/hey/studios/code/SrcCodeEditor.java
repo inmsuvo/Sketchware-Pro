@@ -503,7 +503,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             beforeContent = currentText;
             String className = getIntent().getStringExtra("title");
             if (scId != null && className != null) {
-                DirectJavaClassManager.setCustomClass(scId, className, beforeContent);
+                String autoBase = getIntent().getStringExtra(EXTRA_AUTO_BASE_CONTENT);
+                DirectJavaClassManager.setCustomClass(scId, className, beforeContent, autoBase);
                 DirectJavaClassManager.syncInitializeLogicBlocks(this, scId, className, beforeContent);
             }
             SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));

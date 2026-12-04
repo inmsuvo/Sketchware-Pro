@@ -848,9 +848,8 @@ public class yq {
         ArrayList<SrcCodeBean> srcCodeBeans = new ArrayList<>();
         for (ProjectFileBean activity : projectFileManager.b()) {
             if (!javaFiles.contains(new File(javaDir + activity.getJavaName()))) {
-                String javaCode = DirectJavaClassManager.hasCustomClass(sc_id, activity.getJavaName())
-                        ? DirectJavaClassManager.getCustomClass(sc_id, activity.getJavaName())
-                        : new Jx(N, activity, projectDataManager).generateCode(isAndroidStudioExport, sc_id);
+                String autoJava = new Jx(N, activity, projectDataManager).generateCode(isAndroidStudioExport, sc_id);
+                String javaCode = DirectJavaClassManager.applyDirectClassMerge(sc_id, activity.getJavaName(), autoJava);
                 srcCodeBeans.add(new SrcCodeBean(activity.getJavaName(), javaCode));
             }
         }
@@ -1011,10 +1010,8 @@ public class yq {
         for (ProjectFileBean file : files) {
             if (filename.equals(isJavaFile ? file.getJavaName() : file.getXmlName())) {
                 if (isJavaFile) {
-                    if (DirectJavaClassManager.hasCustomClass(sc_id, file.getJavaName())) {
-                        return DirectJavaClassManager.getCustomClass(sc_id, file.getJavaName());
-                    }
-                    return new Jx(N, file, projectDataManager).generateCode(isAndroidStudioExport, sc_id);
+                    String autoJava = new Jx(N, file, projectDataManager).generateCode(isAndroidStudioExport, sc_id);
+                    return DirectJavaClassManager.applyDirectClassMerge(sc_id, file.getJavaName(), autoJava);
                 } else if (isXmlFile) {
                     Ox xmlGenerator = new Ox(N, file);
                     xmlGenerator.a(eC.a(projectDataManager.d(filename)), projectDataManager.h(filename));

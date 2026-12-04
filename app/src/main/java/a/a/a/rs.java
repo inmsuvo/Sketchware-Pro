@@ -164,28 +164,31 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
 
     private void updateEditClassButton() {
         if (btnEditClass != null && currentActivity != null) {
-            String javaName = currentActivity.getJavaName();
-            boolean custom = DirectJavaClassManager.hasCustomClass(sc_id, javaName);
-            btnEditClass.setText("Edit " + javaName + (custom ? " (Custom)" : ""));
+            btnEditClass.setText("Edit " + currentActivity.getJavaName());
         }
     }
 
     private void openDirectClassEditor() {
         if (currentActivity == null || sc_id == null) return;
         String javaName = currentActivity.getJavaName();
-        String code;
-        if (DirectJavaClassManager.hasCustomClass(sc_id, javaName)) {
-            code = DirectJavaClassManager.getCustomClass(sc_id, javaName);
-        } else {
-            code = new yq(requireContext().getApplicationContext(), sc_id)
+        String rawAuto;
+        DirectJavaClassManager.setSkipCustomMerge(true);
+        try {
+            rawAuto = new yq(requireContext().getApplicationContext(), sc_id)
                     .getFileSrc(javaName, jC.b(sc_id), jC.a(sc_id), jC.c(sc_id));
+        } finally {
+            DirectJavaClassManager.setSkipCustomMerge(false);
         }
+        String safeAuto = rawAuto != null ? rawAuto : "";
+        String mergedCode = DirectJavaClassManager.applyDirectClassMerge(sc_id, javaName, safeAuto);
+
         Intent intent = new Intent(requireContext().getApplicationContext(), SrcCodeEditor.class);
         intent.putExtra("title", javaName);
         intent.putExtra("java", "");
         intent.putExtra("sc_id", sc_id);
         intent.putExtra(SrcCodeEditor.FLAG_DIRECT_JAVA_CLASS, true);
-        intent.putExtra(SrcCodeEditor.EXTRA_INITIAL_CONTENT, code != null ? code : "");
+        intent.putExtra(SrcCodeEditor.EXTRA_INITIAL_CONTENT, mergedCode);
+        intent.putExtra(SrcCodeEditor.EXTRA_AUTO_BASE_CONTENT, safeAuto);
         openEvent.launch(intent);
     }
 

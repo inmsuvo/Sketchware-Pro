@@ -4,7 +4,9 @@ import android.content.Context;
 import android.os.Build;
 import android.system.Os;
 
-import java.io.BufferedInputStream;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -16,8 +18,6 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -26,15 +26,13 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
- * Manages an inbuilt Cloudflare Quick Tunnel (cloudflared) directly inside Sketchware Pro.
- * Solves Android's missing /etc/resolv.conf for Go binaries by:
- *  1) Running a tiny local HTTP CONNECT proxy using Android's native DNS for HTTPS_PROXY (api.trycloudflare.com).
- *  2) Resolving Cloudflare edge IPs natively in Java and passing --edge <ip>:7844.
- *  3) Setting SSL_CERT_DIR=/system/etc/security/cacerts and --protocol http2.
+ * Inbuilt Cloudflare Quick Tunnel for Android:
+ *  1) Calls POST https://api.trycloudflare.com/tunnel directly from Java (using Android native DNS).
+ *  2) Writes cf_creds.json + cf_config.yml pointing to http://127.0.0.1:<localPort>.
+ *  3) Resolves Cloudflare edge IPs natively in Java and passes --edge <ip>:7844 --protocol http2.
+ *  Result: cloudflared never touches missing /etc/resolv.conf ([::1]:53) and connects cleanly on Android!
  */
 public final class CloudflareTunnelManager {
 
@@ -42,13 +40,11 @@ public final class CloudflareTunnelManager {
         void onTunnelStateChanged(boolean running, String statusText, String publicBaseUrl);
     }
 
-    private static final Pattern TRY_CF_URL = Pattern.compile("https://[a-zA-Z0-9-]+\\.trycloudflare\\.com");
     private static final CloudflareTunnelManager INSTANCE = new CloudflareTunnelManager();
 
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile Process process;
-    private volatile LocalConnectProxy connectProxy;
     private volatile boolean running;
     private volatile String statusText = "OFFLINE";
     private volatile String publicBaseUrl = "";
@@ -102,20 +98,38 @@ public final class CloudflareTunnelManager {
         emit(true, "Preparing Cloudflare Quick Tunnel...", "");
 
         executor.execute(() -> {
-            LocalConnectProxy proxy = null;
             try {
                 File bin = ensureBinary(appCtx);
                 if (!running) return;
 
-                // Start local HTTP CONNECT proxy so Go's api.trycloudflare.com lookup uses Android native DNS
-                proxy = new LocalConnectProxy();
-                proxy.start();
-                this.connectProxy = proxy;
+                // Step 1: Request Quick Tunnel credentials directly in Java (native Android DNS!)
+                emit(true, "Requesting Quick Tunnel URL...", "");
+                JsonObject tunnelResult = requestQuickTunnelFromApi();
+                String tunnelId = tunnelResult.get("id").getAsString();
+                String hostname = tunnelResult.get("hostname").getAsString();
+                String accountTag = tunnelResult.get("account_tag").getAsString();
+                String secret = tunnelResult.get("secret").getAsString();
+                String publicUrl = "https://" + hostname;
 
-                emit(true, "Resolving Cloudflare edge...", "");
+                // Step 2: Write credentials JSON & config YAML in app private filesDir
+                File credsFile = new File(appCtx.getFilesDir(), "cf_quick_creds.json");
+                JsonObject creds = new JsonObject();
+                creds.addProperty("AccountTag", accountTag);
+                creds.addProperty("TunnelID", tunnelId);
+                creds.addProperty("TunnelSecret", secret);
+                writeUtf8(credsFile, creds.toString());
+
+                File configFile = new File(appCtx.getFilesDir(), "cf_quick_config.yml");
+                String yaml = "tunnel: " + tunnelId + "\n"
+                        + "credentials-file: " + credsFile.getAbsolutePath() + "\n"
+                        + "ingress:\n"
+                        + "  - service: http://127.0.0.1:" + localPort + "\n";
+                writeUtf8(configFile, yaml);
+
+                // Step 3: Resolve Cloudflare Edge IPs in Java so cloudflared does ZERO DNS lookups!
+                emit(true, "Connecting to Cloudflare edge...", "");
                 List<String> edgeAddrs = resolveCloudflareEdges();
 
-                emit(true, "Connecting to Cloudflare edge...", "");
                 List<String> cmd = new ArrayList<>();
                 cmd.add(bin.getAbsolutePath());
                 cmd.add("tunnel");
@@ -128,37 +142,33 @@ public final class CloudflareTunnelManager {
                     cmd.add("--edge");
                     cmd.add(edge);
                 }
-                cmd.add("--url");
-                cmd.add("http://127.0.0.1:" + localPort);
+                cmd.add("--config");
+                cmd.add(configFile.getAbsolutePath());
+                cmd.add("run");
+                cmd.add(tunnelId);
 
                 ProcessBuilder pb = new ProcessBuilder(cmd);
                 pb.redirectErrorStream(true);
-                String proxyUrl = "http://127.0.0.1:" + proxy.getPort();
                 pb.environment().put("HOME", appCtx.getFilesDir().getAbsolutePath());
                 pb.environment().put("TMPDIR", appCtx.getCacheDir().getAbsolutePath());
                 pb.environment().put("SSL_CERT_DIR", "/system/etc/security/cacerts");
-                pb.environment().put("HTTPS_PROXY", proxyUrl);
-                pb.environment().put("HTTP_PROXY", proxyUrl);
-                pb.environment().put("https_proxy", proxyUrl);
-                pb.environment().put("http_proxy", proxyUrl);
-                pb.environment().put("NO_PROXY", "127.0.0.1,localhost");
-                pb.environment().put("no_proxy", "127.0.0.1,localhost");
 
                 Process proc = pb.start();
                 this.process = proc;
 
+                boolean announcedOnline = false;
                 String lastErrorLine = "";
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
                     String line;
                     while ((line = reader.readLine()) != null) {
                         String trimmed = line.trim();
+                        if (!announcedOnline && (trimmed.contains("Registered tunnel connection")
+                                || trimmed.contains("Connection ") && trimmed.contains("registered"))) {
+                            announcedOnline = true;
+                            emit(true, "ONLINE • " + publicUrl + "/mcp", publicUrl);
+                        }
                         if (!trimmed.isEmpty() && (trimmed.contains("ERR") || trimmed.contains("error") || trimmed.contains("failed"))) {
                             lastErrorLine = trimmed;
-                        }
-                        Matcher m = TRY_CF_URL.matcher(line);
-                        if (m.find()) {
-                            String url = m.group();
-                            emit(true, "ONLINE • " + url + "/mcp", url);
                         }
                     }
                 }
@@ -170,7 +180,7 @@ public final class CloudflareTunnelManager {
                 }
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                emit(false, "Tunnel error: " + msg, "");
+                emit(false, "Tunnel error: " + truncate(msg, 120), "");
             } finally {
                 Process p = this.process;
                 this.process = null;
@@ -179,12 +189,6 @@ public final class CloudflareTunnelManager {
                         p.destroy();
                     } catch (Exception ignored) {
                     }
-                }
-                if (proxy != null) {
-                    proxy.stop();
-                }
-                if (this.connectProxy == proxy) {
-                    this.connectProxy = null;
                 }
             }
         });
@@ -200,12 +204,35 @@ public final class CloudflareTunnelManager {
             } catch (Exception ignored) {
             }
         }
-        LocalConnectProxy proxy = this.connectProxy;
-        this.connectProxy = null;
-        if (proxy != null) {
-            proxy.stop();
-        }
         emit(false, "OFFLINE", "");
+    }
+
+    private static JsonObject requestQuickTunnelFromApi() throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL("https://api.trycloudflare.com/tunnel").openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(20_000);
+        conn.setReadTimeout(20_000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Accept", "application/json");
+        conn.setRequestProperty("User-Agent", "cloudflared/2025.1.0");
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write("{}".getBytes(StandardCharsets.UTF_8));
+        }
+
+        int code = conn.getResponseCode();
+        InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+        String respBody = stream != null ? readAllUtf8(stream) : "";
+        conn.disconnect();
+
+        if (code < 200 || code >= 300) {
+            throw new IOException("Quick Tunnel API HTTP " + code + ": " + truncate(respBody, 100));
+        }
+        JsonObject root = JsonParser.parseString(respBody).getAsJsonObject();
+        if (!root.has("result") || !root.get("result").isJsonObject()) {
+            throw new IOException("Invalid Quick Tunnel API response");
+        }
+        return root.getAsJsonObject("result");
     }
 
     private static List<String> resolveCloudflareEdges() {
@@ -224,11 +251,26 @@ public final class CloudflareTunnelManager {
             }
         }
         if (edges.isEmpty()) {
-            // Known Cloudflare Argo Tunnel edge IPs fallback
             edges.add("198.41.192.167:7844");
             edges.add("198.41.200.113:7844");
         }
         return edges;
+    }
+
+    private static void writeUtf8(File file, String text) throws IOException {
+        try (FileOutputStream fos = new FileOutputStream(file)) {
+            fos.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static String readAllUtf8(InputStream in) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            baos.write(buf, 0, n);
+        }
+        return baos.toString(StandardCharsets.UTF_8.name());
     }
 
     private static String truncate(String s, int max) {
@@ -326,114 +368,6 @@ public final class CloudflareTunnelManager {
             return "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64";
         } else {
             return "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-386";
-        }
-    }
-
-    /**
-     * Minimal HTTP CONNECT proxy on 127.0.0.1 so Go binaries (cloudflared) can resolve
-     * HTTPS endpoints via Android's native DNS without needing /etc/resolv.conf.
-     */
-    private static final class LocalConnectProxy {
-        private ServerSocket serverSocket;
-        private ExecutorService pool;
-        private volatile boolean active;
-
-        void start() throws IOException {
-            serverSocket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
-            pool = Executors.newCachedThreadPool();
-            active = true;
-            Thread accept = new Thread(() -> {
-                while (active && !serverSocket.isClosed()) {
-                    try {
-                        Socket client = serverSocket.accept();
-                        pool.execute(() -> handle(client));
-                    } catch (IOException ignored) {
-                    }
-                }
-            }, "CF-Connect-Proxy");
-            accept.setDaemon(true);
-            accept.start();
-        }
-
-        int getPort() {
-            return serverSocket != null ? serverSocket.getLocalPort() : 0;
-        }
-
-        void stop() {
-            active = false;
-            if (serverSocket != null) {
-                try {
-                    serverSocket.close();
-                } catch (IOException ignored) {
-                }
-            }
-            if (pool != null) {
-                pool.shutdownNow();
-            }
-        }
-
-        private void handle(Socket client) {
-            try (Socket c = client) {
-                BufferedInputStream in = new BufferedInputStream(c.getInputStream());
-                OutputStream out = c.getOutputStream();
-                String reqLine = readLine(in);
-                if (reqLine == null) return;
-                // Drain remaining request headers
-                String h;
-                while ((h = readLine(in)) != null && !h.isEmpty()) {
-                    // skip
-                }
-                String[] parts = reqLine.split(" ");
-                if (parts.length < 2 || !"CONNECT".equalsIgnoreCase(parts[0])) {
-                    out.write("HTTP/1.1 405 Method Not Allowed\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-                    out.flush();
-                    return;
-                }
-                String target = parts[1];
-                int colon = target.lastIndexOf(':');
-                String host = colon > 0 ? target.substring(0, colon) : target;
-                int port = colon > 0 ? Integer.parseInt(target.substring(colon + 1)) : 443;
-
-                try (Socket remote = new Socket(InetAddress.getByName(host), port)) {
-                    out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-                    out.flush();
-                    Thread t = new Thread(() -> pipe(remote, c));
-                    t.setDaemon(true);
-                    t.start();
-                    pipe(in, remote.getOutputStream());
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        private static void pipe(Socket from, Socket to) {
-            try {
-                pipe(from.getInputStream(), to.getOutputStream());
-            } catch (Exception ignored) {
-            }
-        }
-
-        private static void pipe(InputStream in, OutputStream out) {
-            try {
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    out.write(buf, 0, n);
-                    out.flush();
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        private static String readLine(InputStream in) throws IOException {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            int b;
-            while ((b = in.read()) != -1) {
-                if (b == '\n') break;
-                if (b != '\r') baos.write(b);
-            }
-            if (b == -1 && baos.size() == 0) return null;
-            return baos.toString(StandardCharsets.UTF_8.name());
         }
     }
 }
