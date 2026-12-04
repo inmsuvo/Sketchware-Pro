@@ -153,6 +153,7 @@ public class ProguardHandler {
         defaultConfig.put("shrink", "true");
         defaultConfig.put("obfuscate", "true");
         defaultConfig.put("optimize", "false");
+        defaultConfig.put("res_minify", "false");
         defaultConfig.put("debug", "false");
 
         return new Gson().toJson(defaultConfig);
@@ -205,6 +206,15 @@ public class ProguardHandler {
 
     public void setOptimizeEnabled(boolean enabled) {
         writeConfigBoolean("optimize", enabled);
+    }
+
+    /** Shortens resource paths and collapses resource names via AAPT2 optimize. */
+    public boolean isResMinifyEnabled() {
+        return readConfigBoolean("res_minify", false);
+    }
+
+    public void setResMinifyEnabled(boolean enabled) {
+        writeConfigBoolean("res_minify", enabled);
     }
 
     /** Removes classes, methods and fields the app never uses. Missing key means enabled. */

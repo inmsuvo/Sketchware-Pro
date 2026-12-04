@@ -135,6 +135,11 @@ public class ResourceCompiler {
             savedTimeMillis = System.currentTimeMillis();
             link();
             LogUtil.d(TAG + ":c", "Linking resources took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+            if (buildHelper.proguard != null && buildHelper.proguard.isResMinifyEnabled()) {
+                savedTimeMillis = System.currentTimeMillis();
+                optimizeResources();
+                LogUtil.d(TAG + ":c", "Minifying resources took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+            }
         }
 
         /**
@@ -276,6 +281,74 @@ public class ResourceCompiler {
                 LogUtil.e(TAG + ":l", executor.getLog());
                 throw new zy(executor.getLog());
             }
+        }
+
+        private void optimizeResources() {
+            if (buildAppBundle) {
+                LogUtil.d(TAG + ":o", "Skipping AAPT2 optimize for proto-format App Bundle");
+                return;
+            }
+            File inputApk = new File(buildHelper.yq.resourcesApkPath);
+            if (!inputApk.exists()) {
+                return;
+            }
+            if (progressListener != null) {
+                progressListener.onProgressUpdate("Minifying resources with AAPT2...", 11);
+            }
+
+            File optimizedApk = new File(buildHelper.yq.binDirectoryPath, "resources_minified.ap_");
+            if (optimizedApk.exists()) {
+                optimizedApk.delete();
+            }
+
+            long beforeSize = inputApk.length();
+            boolean success = runAapt2Optimize(inputApk, optimizedApk, true);
+            if (!success) {
+                if (optimizedApk.exists()) {
+                    optimizedApk.delete();
+                }
+                LogUtil.w(TAG + ":o", "AAPT2 optimize with --collapse-resource-names failed; retrying with --shorten-resource-paths only");
+                success = runAapt2Optimize(inputApk, optimizedApk, false);
+            }
+
+            if (success && optimizedApk.exists() && optimizedApk.length() > 0) {
+                long afterSize = optimizedApk.length();
+                if (inputApk.delete() && optimizedApk.renameTo(inputApk)) {
+                    LogUtil.d(TAG + ":o", "Res Minify succeeded: " + beforeSize + " -> " + afterSize + " bytes");
+                } else {
+                    FileUtil.copyFile(optimizedApk.getAbsolutePath(), inputApk.getAbsolutePath());
+                    optimizedApk.delete();
+                    LogUtil.d(TAG + ":o", "Res Minify copied output: " + beforeSize + " -> " + afterSize + " bytes");
+                }
+            } else {
+                if (optimizedApk.exists()) {
+                    optimizedApk.delete();
+                }
+                LogUtil.w(TAG + ":o", "Res Minify skipped: keeping linked resources APK");
+            }
+        }
+
+        private boolean runAapt2Optimize(File inputApk, File outputApk, boolean collapseNames) {
+            ArrayList<String> args = new ArrayList<>();
+            args.add(aapt2.getAbsolutePath());
+            args.add("optimize");
+            args.add("--shorten-resource-paths");
+            if (collapseNames) {
+                args.add("--collapse-resource-names");
+            }
+            args.add("-o");
+            args.add(outputApk.getAbsolutePath());
+            args.add(inputApk.getAbsolutePath());
+
+            LogUtil.d(TAG + ":o", args.toString());
+            BinaryExecutor executor = new BinaryExecutor();
+            executor.setCommands(args);
+            String err = executor.execute();
+            if (!err.isEmpty()) {
+                LogUtil.w(TAG + ":o", executor.getLog());
+                return false;
+            }
+            return true;
         }
 
         private void compileProjectResources(String outputPath) throws zy, MissingFileException {

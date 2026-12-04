@@ -67,6 +67,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         boolean obfuscateEnabled;
         boolean optimizeEnabled;
         boolean stringfogEnabled;
+        boolean resMinifyEnabled;
         boolean debugEnabled;
         ArrayList<String> conflictingDontRules = new ArrayList<>();
         ArrayList<String> fullModeLibs = new ArrayList<>();
@@ -94,6 +95,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         binding.obfuscateSwitch.setOnCheckedChangeListener(this);
         binding.optimizeSwitch.setOnCheckedChangeListener(this);
         binding.stringfogSwitch.setOnCheckedChangeListener(this);
+        binding.resMinifySwitch.setOnCheckedChangeListener(this);
         binding.debugSwitch.setOnCheckedChangeListener(this);
         binding.rulesRow.setOnClickListener(this);
         binding.fullModeRow.setOnClickListener(this);
@@ -101,6 +103,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         binding.obfuscateRow.setOnClickListener(this);
         binding.optimizeRow.setOnClickListener(this);
         binding.stringfogRow.setOnClickListener(this);
+        binding.resMinifyRow.setOnClickListener(this);
         binding.debugRow.setOnClickListener(this);
 
         ioExecutor.execute(() -> {
@@ -180,6 +183,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         loaded.obfuscateEnabled = pg.isObfuscateEnabled();
         loaded.optimizeEnabled = pg.isOptimizeEnabled();
         loaded.stringfogEnabled = stringfog.isStringfogEnabled();
+        loaded.resMinifyEnabled = pg.isResMinifyEnabled();
         loaded.debugEnabled = pg.isDebugModeEnabled();
         loaded.conflictingDontRules = new ArrayList<>(pg.getConflictingDontRules());
         loaded.fullModeLibs = new ArrayList<>(pg.getFullModeLibs());
@@ -219,6 +223,7 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         setCheckedIfChanged(binding.optimizeSwitch, state.optimizeEnabled);
 
         setCheckedIfChanged(binding.stringfogSwitch, state.stringfogEnabled);
+        setCheckedIfChanged(binding.resMinifySwitch, state.resMinifyEnabled);
         setCheckedIfChanged(binding.debugSwitch, state.debugEnabled);
         updatingUi = false;
     }
@@ -305,6 +310,8 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
             binding.optimizeSwitch.toggle();
         } else if (v == binding.stringfogRow) {
             binding.stringfogSwitch.toggle();
+        } else if (v == binding.resMinifyRow) {
+            binding.resMinifySwitch.toggle();
         } else if (v == binding.debugRow) {
             binding.debugSwitch.toggle();
         }
@@ -507,6 +514,9 @@ public class CodeShrinkingActivity extends BaseAppCompatActivity
         } else if (button == binding.stringfogSwitch) {
             snapshot.stringfogEnabled = isChecked;
             ioExecutor.execute(() -> stringfog.setStringfogEnabled(isChecked));
+        } else if (button == binding.resMinifySwitch) {
+            snapshot.resMinifyEnabled = isChecked;
+            ioExecutor.execute(() -> pg.setResMinifyEnabled(isChecked));
         } else if (button == binding.debugSwitch) {
             snapshot.debugEnabled = isChecked;
             ioExecutor.execute(() -> pg.setDebugModeEnabled(isChecked));
