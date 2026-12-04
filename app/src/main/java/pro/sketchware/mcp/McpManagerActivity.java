@@ -75,7 +75,7 @@ public class McpManagerActivity extends BaseAppCompatActivity
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         super.onDestroy();
         McpActionLog.removeListener(this);
         SketchwareMcpServer.getInstance().removeStatusListener(this);

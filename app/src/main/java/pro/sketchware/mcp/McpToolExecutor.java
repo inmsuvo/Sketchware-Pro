@@ -533,7 +533,7 @@ public final class McpToolExecutor {
             try {
                 Context ctx = SketchApplication.getContext();
                 yq q = new yq(ctx, scId);
-                q.c();
+                q.c(ctx);
 
                 receiver.onProgress("Preparing resources & generating source", 2);
                 kC kC = jC.d(scId);
