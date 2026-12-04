@@ -63,6 +63,7 @@ import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import mod.jbk.code.CodeEditorColorSchemes;
 import mod.jbk.code.CodeEditorLanguages;
 import pro.sketchware.R;
+import pro.sketchware.mcp.DirectJavaClassManager;
 import pro.sketchware.activities.preview.LayoutPreviewActivity;
 import pro.sketchware.databinding.CodeEditorHsBinding;
 import pro.sketchware.utility.EditorUtils;
@@ -77,6 +78,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     public static final String EXTRA_INITIAL_CONTENT = "initial_content";
     public static final String EXTRA_AUTO_BASE_CONTENT = "auto_base_content";
     public static final String FLAG_DIRECT_JAVA_EVENT = "direct_java_event";
+    public static final String FLAG_DIRECT_JAVA_CLASS = "direct_java_class";
     public static final String EXTRA_RESULT_CODE = "result_code";
     public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = List.of(
             new Pair<>("Default", EditorColorScheme.class),
@@ -115,6 +117,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     private boolean fromAndroidManifest;
     private boolean directAndroidManifest;
     private boolean directJavaEvent;
+    private boolean directJavaClass;
     private String scId;
     private String activityName;
 
@@ -367,6 +370,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         fromAndroidManifest = getIntent().getBooleanExtra(FLAG_FROM_ANDROID_MANIFEST, false);
         directAndroidManifest = getIntent().getBooleanExtra(FLAG_DIRECT_ANDROID_MANIFEST, false);
         directJavaEvent = getIntent().getBooleanExtra(FLAG_DIRECT_JAVA_EVENT, false);
+        directJavaClass = getIntent().getBooleanExtra(FLAG_DIRECT_JAVA_CLASS, false);
         String title = getIntent().getStringExtra("title");
         scId = getIntent().getStringExtra("sc_id");
         activityName = getIntent().getStringExtra("activity_name");
@@ -389,7 +393,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             }
         }
 
-        if (directJavaEvent) {
+        if (directJavaEvent || directJavaClass) {
             String initial = getIntent().getStringExtra(EXTRA_INITIAL_CONTENT);
             beforeContent = initial != null ? initial : "";
         } else if (directAndroidManifest) {
@@ -495,6 +499,16 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
     public void save() {
         String currentText = binding.editor.getText().toString();
+        if (directJavaClass) {
+            beforeContent = currentText;
+            String className = getIntent().getStringExtra("title");
+            if (scId != null && className != null) {
+                DirectJavaClassManager.setCustomClass(scId, className, beforeContent);
+                DirectJavaClassManager.syncInitializeLogicBlocks(this, scId, className, beforeContent);
+            }
+            SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));
+            return;
+        }
         if (directJavaEvent) {
             beforeContent = currentText;
             Intent resultIntent = new Intent();
@@ -580,6 +594,9 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             toolbarMenu.add(Menu.NONE, 11, Menu.NONE, R.string.msg_auto_complete_symbol_pair).setCheckable(true).setChecked(local_pref.getBoolean("act_acsp", true));
             if (directAndroidManifest && scId != null) {
                 toolbarMenu.add(Menu.NONE, 12, Menu.NONE, R.string.manifest_injection_direct_editor_reset);
+            }
+            if (directJavaClass && scId != null) {
+                toolbarMenu.add(Menu.NONE, 13, Menu.NONE, R.string.manifest_injection_direct_editor_reset);
             }
 
             binding.toolbar.setOnMenuItemClickListener(item -> {
@@ -708,6 +725,24 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
                         binding.editor.getComponent(EditorAutoCompletion.class).setEnabled(item.isChecked());
                         pref.edit().putBoolean("act_ac", item.isChecked()).apply();
+                        break;
+
+                    case 13: // Reset direct Java class to auto-generated
+                        if (directJavaClass && scId != null) {
+                            String className = getIntent().getStringExtra("title");
+                            new MaterialAlertDialogBuilder(this)
+                                    .setIcon(R.drawable.ic_warning_96dp)
+                                    .setTitle(R.string.manifest_injection_direct_editor_reset)
+                                    .setMessage("Delete custom edits for " + className + " and restore auto-generated class?")
+                                    .setPositiveButton(R.string.manifest_injection_direct_editor_reset_btn, (d, w) -> {
+                                        DirectJavaClassManager.clearCustomClass(scId, className);
+                                        SketchwareUtil.toast("Restored auto-generated " + className);
+                                        d.dismiss();
+                                        finish();
+                                    })
+                                    .setNegativeButton(R.string.common_word_cancel, null)
+                                    .show();
+                        }
                         break;
 
                     case 12: // Reset direct AndroidManifest.xml to auto-generated

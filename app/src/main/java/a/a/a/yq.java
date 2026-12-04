@@ -37,6 +37,7 @@ import mod.hilal.saif.blocks.CommandBlock;
 import mod.pranav.viewbinding.ViewBindingBuilder;
 import pro.sketchware.SketchApplication;
 import pro.sketchware.util.library.BuiltInLibraryManager;
+import pro.sketchware.mcp.DirectJavaClassManager;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.xml.XmlBuilder;
 import pro.sketchware.xml.XmlBuilderHelper;
@@ -847,8 +848,10 @@ public class yq {
         ArrayList<SrcCodeBean> srcCodeBeans = new ArrayList<>();
         for (ProjectFileBean activity : projectFileManager.b()) {
             if (!javaFiles.contains(new File(javaDir + activity.getJavaName()))) {
-                srcCodeBeans.add(new SrcCodeBean(activity.getJavaName(),
-                        new Jx(N, activity, projectDataManager).generateCode(isAndroidStudioExport, sc_id)));
+                String javaCode = DirectJavaClassManager.hasCustomClass(sc_id, activity.getJavaName())
+                        ? DirectJavaClassManager.getCustomClass(sc_id, activity.getJavaName())
+                        : new Jx(N, activity, projectDataManager).generateCode(isAndroidStudioExport, sc_id);
+                srcCodeBeans.add(new SrcCodeBean(activity.getJavaName(), javaCode));
             }
         }
 
@@ -1008,6 +1011,9 @@ public class yq {
         for (ProjectFileBean file : files) {
             if (filename.equals(isJavaFile ? file.getJavaName() : file.getXmlName())) {
                 if (isJavaFile) {
+                    if (DirectJavaClassManager.hasCustomClass(sc_id, file.getJavaName())) {
+                        return DirectJavaClassManager.getCustomClass(sc_id, file.getJavaName());
+                    }
                     return new Jx(N, file, projectDataManager).generateCode(isAndroidStudioExport, sc_id);
                 } else if (isXmlFile) {
                     Ox xmlGenerator = new Ox(N, file);

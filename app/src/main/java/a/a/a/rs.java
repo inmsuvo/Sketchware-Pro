@@ -53,7 +53,9 @@ import mod.hey.studios.moreblock.ReturnMoreblockManager;
 import mod.hey.studios.moreblock.importer.MoreblockImporterDialog;
 import mod.hey.studios.util.Helper;
 import mod.jbk.editor.manage.MoreblockImporter;
+import mod.hey.studios.code.SrcCodeEditor;
 import pro.sketchware.R;
+import pro.sketchware.mcp.DirectJavaClassManager;
 
 public class rs extends qA implements View.OnClickListener, MoreblockImporterDialog.CallBack {
 
@@ -69,6 +71,7 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
     private ArrayList<EventBean> drawerViewEvents;
     private TextView noEvents;
     private MaterialButton importMoreBlockFromCollection;
+    private MaterialButton btnEditClass;
     private String sc_id;
     private TextInputEditText searchInput;
     private TextInputLayout searchEventsBox;
@@ -156,9 +159,38 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
 
     public void setCurrentActivity(ProjectFileBean projectFileBean) {
         currentActivity = projectFileBean;
+        updateEditClassButton();
+    }
+
+    private void updateEditClassButton() {
+        if (btnEditClass != null && currentActivity != null) {
+            String javaName = currentActivity.getJavaName();
+            boolean custom = DirectJavaClassManager.hasCustomClass(sc_id, javaName);
+            btnEditClass.setText("Edit " + javaName + (custom ? " (Custom)" : ""));
+        }
+    }
+
+    private void openDirectClassEditor() {
+        if (currentActivity == null || sc_id == null) return;
+        String javaName = currentActivity.getJavaName();
+        String code;
+        if (DirectJavaClassManager.hasCustomClass(sc_id, javaName)) {
+            code = DirectJavaClassManager.getCustomClass(sc_id, javaName);
+        } else {
+            code = new yq(requireContext().getApplicationContext(), sc_id)
+                    .getFileSrc(javaName, jC.b(sc_id), jC.a(sc_id), jC.c(sc_id));
+        }
+        Intent intent = new Intent(requireContext().getApplicationContext(), SrcCodeEditor.class);
+        intent.putExtra("title", javaName);
+        intent.putExtra("java", "");
+        intent.putExtra("sc_id", sc_id);
+        intent.putExtra(SrcCodeEditor.FLAG_DIRECT_JAVA_CLASS, true);
+        intent.putExtra(SrcCodeEditor.EXTRA_INITIAL_CONTENT, code != null ? code : "");
+        openEvent.launch(intent);
     }
 
     public void refreshEvents() {
+        updateEditClassButton();
         if (currentActivity != null) {
             moreBlocks.clear();
             viewEvents.clear();
@@ -276,6 +308,8 @@ public class rs extends qA implements View.OnClickListener, MoreblockImporterDia
         events.put(3, drawerViewEvents);
         events.put(4, moreBlocks);
         importMoreBlockFromCollection = parent.findViewById(R.id.tv_import);
+        btnEditClass = parent.findViewById(R.id.btn_edit_class);
+        if (btnEditClass != null) btnEditClass.setOnClickListener(v -> openDirectClassEditor());
         importMoreBlockFromCollection.setText(R.string.logic_button_import_more_block);
         importMoreBlockFromCollection.setOnClickListener(v -> showImportMoreBlockFromCollectionsDialog());
         setupSearchAndSort(parent);

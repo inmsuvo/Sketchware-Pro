@@ -26,6 +26,17 @@
             android:orientation="vertical">
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_edit_class"
+                style="@style/Widget.Material3Expressive.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="8dp"
+                android:layout_marginTop="8dp"
+                android:text="Edit MainActivity.java"
+                app:icon="@drawable/ic_mtrl_edit"
+                app:iconGravity="textStart" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/tv_import"
                 style="@style/Widget.Material3Expressive.Button.ElevatedButton"
                 android:layout_width="match_parent"
