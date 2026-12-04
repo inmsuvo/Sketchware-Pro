@@ -59,6 +59,7 @@ import io.github.rosemoe.sora.widget.schemes.SchemeGitHub;
 import io.github.rosemoe.sora.widget.schemes.SchemeNotepadXX;
 import io.github.rosemoe.sora.widget.schemes.SchemeVS2019;
 import mod.hey.studios.util.Helper;
+import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import mod.jbk.code.CodeEditorColorSchemes;
 import mod.jbk.code.CodeEditorLanguages;
 import pro.sketchware.R;
@@ -72,6 +73,9 @@ import pro.sketchware.utility.UI;
 
 public class SrcCodeEditor extends BaseAppCompatActivity {
     public static final String FLAG_FROM_ANDROID_MANIFEST = "from_android_manifest";
+    public static final String FLAG_DIRECT_ANDROID_MANIFEST = "direct_android_manifest";
+    public static final String EXTRA_INITIAL_CONTENT = "initial_content";
+    public static final String EXTRA_AUTO_BASE_CONTENT = "auto_base_content";
     public static final List<Pair<String, Class<? extends EditorColorScheme>>> KNOWN_COLOR_SCHEMES = List.of(
             new Pair<>("Default", EditorColorScheme.class),
             new Pair<>("Darcula", SchemeDarcula.class),
@@ -107,6 +111,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     private String beforeContent = "";
     private CodeEditorHsBinding binding;
     private boolean fromAndroidManifest;
+    private boolean directAndroidManifest;
     private String scId;
     private String activityName;
 
@@ -357,6 +362,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         setContentView(binding.getRoot());
 
         fromAndroidManifest = getIntent().getBooleanExtra(FLAG_FROM_ANDROID_MANIFEST, false);
+        directAndroidManifest = getIntent().getBooleanExtra(FLAG_DIRECT_ANDROID_MANIFEST, false);
         String title = getIntent().getStringExtra("title");
         scId = getIntent().getStringExtra("sc_id");
         activityName = getIntent().getStringExtra("activity_name");
@@ -379,8 +385,19 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             }
         }
 
-        if (!fromAndroidManifest)
+        if (directAndroidManifest) {
+            String initial = getIntent().getStringExtra(EXTRA_INITIAL_CONTENT);
+            if (initial != null && !initial.trim().isEmpty()) {
+                beforeContent = initial;
+            } else {
+                String customPath = getIntent().getStringExtra("content");
+                beforeContent = (customPath != null && FileUtil.isExistFile(customPath))
+                        ? FileUtil.readFile(customPath)
+                        : "";
+            }
+        } else if (!fromAndroidManifest) {
             beforeContent = FileUtil.readFile(getIntent().getStringExtra("content"));
+        }
         binding.editor.setText(beforeContent);
 
         boolean textMateLanguage = false;
@@ -443,8 +460,53 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         });
     }
 
+    private String validateXmlSyntax(String xml) {
+        if (xml == null || xml.trim().isEmpty()) {
+            return "AndroidManifest.xml cannot be empty.";
+        }
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            DocumentBuilder builder = factory.newDocumentBuilder();
+            builder.parse(new InputSource(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+            return null;
+        } catch (Exception e) {
+            return e.getMessage() != null ? e.getMessage() : e.toString();
+        }
+    }
+
+    private void commitDirectManifestSave(String content) {
+        beforeContent = content;
+        String autoBase = getIntent().getStringExtra(EXTRA_AUTO_BASE_CONTENT);
+        if (scId != null) {
+            AndroidManifestInjector.setCustomAndroidManifest(scId, beforeContent, autoBase);
+        } else {
+            FileUtil.writeFile(getIntent().getStringExtra("content"), beforeContent);
+        }
+        SketchwareUtil.toast(Helper.getResString(R.string.common_word_saved));
+    }
+
     public void save() {
-        beforeContent = binding.editor.getText().toString();
+        String currentText = binding.editor.getText().toString();
+        if (directAndroidManifest) {
+            String xmlError = validateXmlSyntax(currentText);
+            if (xmlError != null) {
+                new MaterialAlertDialogBuilder(this)
+                        .setIcon(R.drawable.ic_warning_96dp)
+                        .setTitle(R.string.manifest_injection_direct_editor_invalid_xml_title)
+                        .setMessage(xmlError)
+                        .setPositiveButton(R.string.manifest_injection_direct_editor_save_anyway, (d, w) -> {
+                            commitDirectManifestSave(currentText);
+                            d.dismiss();
+                        })
+                        .setNegativeButton(R.string.common_word_cancel, null)
+                        .show();
+                return;
+            }
+            commitDirectManifestSave(currentText);
+            return;
+        }
+        beforeContent = currentText;
 
         if (fromAndroidManifest) {
             String filePath = FileUtil.getExternalStorageDir() + "/.sketchware/data/" + scId + "/Injection/androidmanifest/activities_components.json";
@@ -500,6 +562,9 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             toolbarMenu.add(Menu.NONE, 9, Menu.NONE, R.string.code_editor_select_theme);
             toolbarMenu.add(Menu.NONE, 10, Menu.NONE, R.string.common_word_auto_complete).setCheckable(true).setChecked(local_pref.getBoolean("act_ac", true));
             toolbarMenu.add(Menu.NONE, 11, Menu.NONE, R.string.msg_auto_complete_symbol_pair).setCheckable(true).setChecked(local_pref.getBoolean("act_acsp", true));
+            if (directAndroidManifest && scId != null) {
+                toolbarMenu.add(Menu.NONE, 12, Menu.NONE, R.string.manifest_injection_direct_editor_reset);
+            }
 
             binding.toolbar.setOnMenuItemClickListener(item -> {
                 switch (item.getItemId()) {
@@ -627,6 +692,23 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
                         binding.editor.getComponent(EditorAutoCompletion.class).setEnabled(item.isChecked());
                         pref.edit().putBoolean("act_ac", item.isChecked()).apply();
+                        break;
+
+                    case 12: // Reset direct AndroidManifest.xml to auto-generated
+                        if (directAndroidManifest && scId != null) {
+                            new MaterialAlertDialogBuilder(this)
+                                    .setIcon(R.drawable.ic_warning_96dp)
+                                    .setTitle(R.string.manifest_injection_direct_editor_reset)
+                                    .setMessage(R.string.manifest_injection_direct_editor_reset_message)
+                                    .setPositiveButton(R.string.manifest_injection_direct_editor_reset_btn, (d, w) -> {
+                                        AndroidManifestInjector.clearCustomAndroidManifest(scId);
+                                        SketchwareUtil.toast(getString(R.string.manifest_injection_direct_editor_reset_done));
+                                        d.dismiss();
+                                        finish();
+                                    })
+                                    .setNegativeButton(R.string.common_word_cancel, null)
+                                    .show();
+                        }
                         break;
 
                     case 4: // Layout Preview

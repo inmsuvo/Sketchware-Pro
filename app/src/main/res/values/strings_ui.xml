@@ -458,6 +458,15 @@
     <string name="manifest_injection_manifest_permissions_desc">Add custom Permissions to the app</string>
     <string name="manifest_injection_new_activity_added">New Activity added</string>
     <string name="manifest_injection_show_manifest_source">Show Manifest Source</string>
+    <string name="manifest_injection_direct_editor">Direct Manifest XML Editor</string>
+    <string name="manifest_injection_direct_editor_desc">Edit AndroidManifest.xml directly (auto-merges new changes)</string>
+    <string name="manifest_injection_direct_editor_desc_active">Smart merge active (long-press to reset)</string>
+    <string name="manifest_injection_direct_editor_reset">Reset to Auto-Generated</string>
+    <string name="manifest_injection_direct_editor_reset_btn">Reset</string>
+    <string name="manifest_injection_direct_editor_reset_message">Delete your custom AndroidManifest.xml and restore Sketchware Pro\'s auto-generated manifest?</string>
+    <string name="manifest_injection_direct_editor_reset_done">Restored auto-generated AndroidManifest.xml</string>
+    <string name="manifest_injection_direct_editor_invalid_xml_title">Invalid XML Syntax</string>
+    <string name="manifest_injection_direct_editor_save_anyway">Save Anyway</string>
     <string name="material3_library_appcompat_disabled">AppCompat is disabled!</string>
     <string name="material3_library_enable_appcompat_first">Please enable AppCompat first to use this feature</string>
     <string name="material3_library_item_material3_description">Modern Material design with adaptive dynamic theming</string>

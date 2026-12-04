@@ -45,6 +45,7 @@ public class AndroidManifestInjection extends BaseAppCompatActivity {
     private AndroidManifestInjectionBinding binding;
     private String sc_id;
     private String currentActivityName;
+    private LibraryItemView directEditorCard;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -71,6 +72,7 @@ public class AndroidManifestInjection extends BaseAppCompatActivity {
         super.onResume();
         checkAttrs();
         refreshList();
+        updateDirectEditorCardState();
     }
 
     private void checkAttrs() {
@@ -100,6 +102,22 @@ public class AndroidManifestInjection extends BaseAppCompatActivity {
         LibraryCategoryView basicCategoryView = new LibraryCategoryView(this);
         basicCategoryView.setTitle(null);
         options.add(basicCategoryView);
+
+        directEditorCard = createOption(
+                getString(R.string.manifest_injection_direct_editor),
+                getString(R.string.manifest_injection_direct_editor_desc),
+                R.drawable.ic_mtrl_code,
+                v -> openDirectManifestEditor()
+        );
+        directEditorCard.container.setOnLongClickListener(v -> {
+            if (AndroidManifestInjector.hasCustomAndroidManifest(sc_id)) {
+                showResetDirectManifestDialog();
+                return true;
+            }
+            return false;
+        });
+        updateDirectEditorCardState();
+        basicCategoryView.addLibraryItem(directEditorCard, true);
 
         basicCategoryView.addLibraryItem(createOption(getString(R.string.common_word_application), getString(R.string.manifest_injection_manifest_application_desc), R.drawable.ic_mtrl_settings_applications, v -> {
             Intent intent = new Intent();
@@ -136,6 +154,66 @@ public class AndroidManifestInjection extends BaseAppCompatActivity {
         makeup(card, icon, title, description);
         card.setOnClickListener(onClick);
         return card;
+    }
+
+    private void updateDirectEditorCardState() {
+        if (directEditorCard == null || sc_id == null) return;
+        boolean customActive = AndroidManifestInjector.hasCustomAndroidManifest(sc_id);
+        directEditorCard.enabled.setVisibility(View.VISIBLE);
+        directEditorCard.enabled.setText(customActive ? R.string.material3_library_item_on : R.string.material3_library_item_off);
+        directEditorCard.enabled.setSelected(customActive);
+        directEditorCard.description.setText(customActive
+                ? R.string.manifest_injection_direct_editor_desc_active
+                : R.string.manifest_injection_direct_editor_desc);
+    }
+
+    private void openDirectManifestEditor() {
+        String customPath = AndroidManifestInjector.getPathCustomAndroidManifest(sc_id).getAbsolutePath();
+        k();
+        new Thread(() -> {
+            String rawAutoSource;
+            AndroidManifestInjector.setSkipCustomMerge(true);
+            try {
+                rawAutoSource = new yq(getApplicationContext(), sc_id)
+                        .getFileSrc("AndroidManifest.xml", jC.b(sc_id), jC.a(sc_id), jC.c(sc_id));
+            } finally {
+                AndroidManifestInjector.setSkipCustomMerge(false);
+            }
+            String safeAuto = rawAutoSource != null ? rawAutoSource : "";
+            String mergedSource = AndroidManifestInjector.applyDirectManifestMerge(safeAuto, sc_id);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                h();
+                launchDirectManifestEditor(customPath, mergedSource, safeAuto);
+            });
+        }).start();
+    }
+
+    private void launchDirectManifestEditor(String customPath, String initialContent, String autoBaseContent) {
+        Intent intent = new Intent(getApplicationContext(), SrcCodeEditor.class);
+        intent.putExtra("content", customPath);
+        intent.putExtra("xml", "");
+        intent.putExtra("title", "AndroidManifest.xml");
+        intent.putExtra("sc_id", sc_id);
+        intent.putExtra(SrcCodeEditor.FLAG_DIRECT_ANDROID_MANIFEST, true);
+        intent.putExtra(SrcCodeEditor.EXTRA_INITIAL_CONTENT, initialContent != null ? initialContent : "");
+        intent.putExtra(SrcCodeEditor.EXTRA_AUTO_BASE_CONTENT, autoBaseContent != null ? autoBaseContent : "");
+        startActivity(intent);
+    }
+
+    private void showResetDirectManifestDialog() {
+        new MaterialAlertDialogBuilder(this)
+                .setIcon(R.drawable.ic_warning_96dp)
+                .setTitle(R.string.manifest_injection_direct_editor_reset)
+                .setMessage(R.string.manifest_injection_direct_editor_reset_message)
+                .setPositiveButton(R.string.manifest_injection_direct_editor_reset_btn, (dialog, which) -> {
+                    AndroidManifestInjector.clearCustomAndroidManifest(sc_id);
+                    updateDirectEditorCardState();
+                    SketchwareUtil.toast(getString(R.string.manifest_injection_direct_editor_reset_done));
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
     }
 
     private void showAppComponentDialog() {
