@@ -1,0 +1,29 @@
+name: Cleanup Old Artifacts
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * *' # Roz raat ko auto-cleanup
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all old Actions artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IDS=$(gh api --paginate "repos/${{ github.repository }}/actions/artifacts" --jq '.artifacts[].id')
+          if [ -z "$IDS" ]; then
+            echo "No artifacts found."
+            exit 0
+          fi
+          COUNT=0
+          for ID in $IDS; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$ID" || true
+            COUNT=$((COUNT + 1))
+          done
+          echo "Deleted $COUNT artifacts."
