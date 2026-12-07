@@ -16,6 +16,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -149,7 +150,7 @@ public final class LiveDiagnosticsManager {
                     endIdx,
                     sev,
                     0L,
-                    new DiagnosticDetail(title, issue.message)
+                    new DiagnosticDetail(title, issue.message, Collections.emptyList(), null)
             ));
         }
 
