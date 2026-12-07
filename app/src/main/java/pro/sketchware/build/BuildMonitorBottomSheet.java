@@ -1,5 +1,8 @@
 package pro.sketchware.build;
 
+import android.animation.LayoutTransition;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -17,8 +20,12 @@ import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -26,8 +33,9 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
-import androidx.core.widget.NestedScrollView;
 
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -45,9 +53,9 @@ import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.utility.ThemeUtils;
 
 /**
- * Draggable / swipe-up Live Build Console BottomSheet showing real-time 8-stage pipeline
- * status & live millisecond timings, color-coded console logs, stopwatch, APK size + DEX count,
- * and 1-tap Install / Share APK / View Full Error / Clean & Rebuild / Copy Log / Clear Cache actions.
+ * Full-screen Live Build Console BottomSheet with smooth animations, native vector icons
+ * (zero emojis), isolated console log scrolling, live per-stage millisecond timers,
+ * APK size + DEX count stats, and 1-tap Install / Share / Clean Rebuild / Copy Log actions.
  */
 public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implements BuildSessionManager.BuildListener {
 
@@ -67,7 +75,7 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
             updateTimerAndStats();
             updateRunningStageTimer();
             if (BuildSessionManager.get().isRunning()) {
-                timerHandler.postDelayed(this, 120);
+                timerHandler.postDelayed(this, 100);
             }
         }
     };
@@ -80,6 +88,7 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
     private LinearLayout stagesContainer;
     private TextView runningStageDurationView;
     private int runningStageIndex = -1;
+    private ObjectAnimator activePulseAnimator;
     private ScrollView logScrollView;
     private TextView logTextView;
     private TextView metaFooterText;
@@ -116,37 +125,22 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
         Context ctx = requireContext();
         int pad = dp(16);
 
-        NestedScrollView outerScroll = new NestedScrollView(ctx);
-        outerScroll.setFillViewport(true);
-        outerScroll.setBackgroundColor(ThemeUtils.getColor(ctx, R.attr.colorSurfaceContainerLow));
-
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, dp(10), pad, dp(22));
-        outerScroll.addView(root, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.setPadding(pad, dp(12), pad, dp(18));
+        root.setBackgroundColor(ThemeUtils.getColor(ctx, R.attr.colorSurfaceContainerLow));
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Drag handle pill
-        View handle = new View(ctx);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = dp(12);
-        handle.setLayoutParams(handleLp);
-        GradientDrawable handleBg = new GradientDrawable();
-        handleBg.setCornerRadius(dp(4));
-        handleBg.setColor(ThemeUtils.getColor(ctx, R.attr.colorOutlineVariant));
-        handle.setBackground(handleBg);
-        root.addView(handle);
-
-        // Header row: Title + Status Badge + Live Timer
+        // Header row: Title + Status Badge + Live Timer + Close Button
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(header);
 
         TextView title = new TextView(ctx);
-        title.setText("Live Build Console");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setText("Build Monitor");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(ThemeUtils.getColor(ctx, R.attr.colorOnSurface));
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -161,8 +155,18 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
         timerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         timerText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         timerText.setTextColor(ThemeUtils.getColor(ctx, R.attr.colorOnSurfaceVariant));
-        timerText.setPadding(dp(10), 0, 0, 0);
+        timerText.setPadding(dp(10), 0, dp(4), 0);
         header.addView(timerText);
+
+        ImageButton btnClose = new ImageButton(ctx);
+        btnClose.setImageResource(R.drawable.ic_close_x_white_48dp);
+        btnClose.setColorFilter(ThemeUtils.getColor(ctx, R.attr.colorOnSurfaceVariant));
+        btnClose.setBackgroundColor(Color.TRANSPARENT);
+        btnClose.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        btnClose.setPadding(dp(6), dp(6), dp(6), dp(6));
+        btnClose.setContentDescription("Close");
+        btnClose.setOnClickListener(v -> dismiss());
+        header.addView(btnClose, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
         // Current step text + Progress bar
         currentStepText = new TextView(ctx);
@@ -178,12 +182,13 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
         progLp.bottomMargin = dp(12);
         root.addView(progressIndicator, progLp);
 
-        // 8-Stage Pipeline Card
+        // 8-Stage Pipeline Card with smooth LayoutTransition
         stagesContainer = new LinearLayout(ctx);
         stagesContainer.setOrientation(LinearLayout.VERTICAL);
         stagesContainer.setPadding(dp(12), dp(10), dp(12), dp(10));
+        stagesContainer.setLayoutTransition(new LayoutTransition());
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setCornerRadius(dp(12));
+        cardBg.setCornerRadius(dp(14));
         cardBg.setColor(ThemeUtils.getColor(ctx, R.attr.colorSurfaceContainer));
         stagesContainer.setBackground(cardBg);
         LinearLayout.LayoutParams stagesLp = new LinearLayout.LayoutParams(
@@ -191,16 +196,25 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
         stagesLp.bottomMargin = dp(12);
         root.addView(stagesContainer, stagesLp);
 
-        // Live Console Terminal Box
+        // Live Console Terminal Box — fills remaining vertical space & blocks BottomSheet drag while scrolling
         logScrollView = new ScrollView(ctx);
         GradientDrawable termBg = new GradientDrawable();
-        termBg.setCornerRadius(dp(10));
+        termBg.setCornerRadius(dp(12));
         termBg.setColor(Color.parseColor("#0D1117"));
         logScrollView.setBackground(termBg);
-        logScrollView.setPadding(dp(10), dp(8), dp(10), dp(8));
-        logScrollView.setNestedScrollingEnabled(true);
+        logScrollView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        logScrollView.setVerticalScrollBarEnabled(true);
+        logScrollView.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
         LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(165));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         logLp.bottomMargin = dp(10);
         root.addView(logScrollView, logLp);
 
@@ -272,12 +286,24 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
         btnClearCache.setOnClickListener(v -> clearCache());
         row2.addView(btnClearCache, weightLp(0));
 
-        return outerScroll;
+        return root;
     }
 
     @Override
     public void onStart() {
         super.onStart();
+        if (getDialog() instanceof BottomSheetDialog) {
+            BottomSheetDialog dialog = (BottomSheetDialog) getDialog();
+            FrameLayout bottomSheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (bottomSheet != null) {
+                ViewGroup.LayoutParams lp = bottomSheet.getLayoutParams();
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                bottomSheet.setLayoutParams(lp);
+                BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(bottomSheet);
+                behavior.setSkipCollapsed(true);
+                behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            }
+        }
         BuildSessionManager.get().addListener(this);
         renderAll();
         if (BuildSessionManager.get().isRunning()) {
@@ -289,6 +315,10 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
     public void onStop() {
         super.onStop();
         timerHandler.removeCallbacks(timerTick);
+        if (activePulseAnimator != null) {
+            activePulseAnimator.cancel();
+            activePulseAnimator = null;
+        }
         BuildSessionManager.get().removeListener(this);
     }
 
@@ -310,7 +340,7 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
             progressIndicator.setIndeterminate(true);
         } else {
             progressIndicator.setIndeterminate(false);
-            progressIndicator.setProgress(Math.min(100, (step * 100) / 20), true);
+            progressIndicator.setProgress((step * 100) / 20, true);
         }
         renderLogs(session);
     }
@@ -391,6 +421,10 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
     private void renderStages(BuildSessionManager session) {
         Context ctx = getContext();
         if (ctx == null) return;
+        if (activePulseAnimator != null) {
+            activePulseAnimator.cancel();
+            activePulseAnimator = null;
+        }
         stagesContainer.removeAllViews();
         runningStageDurationView = null;
         runningStageIndex = -1;
@@ -399,35 +433,44 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(3), 0, dp(3));
+            row.setPadding(0, dp(4), 0, dp(4));
 
-            TextView icon = new TextView(ctx);
-            icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            icon.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            icon.setWidth(dp(22));
+            ImageView iconView = new ImageView(ctx);
+            iconView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            iconLp.setMarginEnd(dp(10));
+
             switch (s.status) {
                 case DONE:
-                    icon.setText("✓");
-                    icon.setTextColor(Color.parseColor("#16A34A"));
+                    iconView.setImageResource(R.drawable.ic_check_24);
+                    iconView.setColorFilter(Color.parseColor("#16A34A"));
                     break;
                 case CACHED:
-                    icon.setText("⚡");
-                    icon.setTextColor(Color.parseColor("#0D9488"));
+                    iconView.setImageResource(R.drawable.flash_on_96);
+                    iconView.setColorFilter(Color.parseColor("#0D9488"));
                     break;
                 case RUNNING:
-                    icon.setText("●");
-                    icon.setTextColor(Color.parseColor("#2563EB"));
+                    iconView.setImageResource(R.drawable.ic_mtrl_run);
+                    iconView.setColorFilter(Color.parseColor("#2563EB"));
+                    activePulseAnimator = ObjectAnimator.ofFloat(iconView, View.ALPHA, 1f, 0.3f);
+                    activePulseAnimator.setDuration(550);
+                    activePulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+                    activePulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                    activePulseAnimator.start();
                     break;
                 case FAILED:
-                    icon.setText("✕");
-                    icon.setTextColor(Color.parseColor("#DC2626"));
+                    iconView.setImageResource(R.drawable.ic_close_x_white_48dp);
+                    iconView.setColorFilter(Color.parseColor("#DC2626"));
                     break;
                 default:
-                    icon.setText("○");
-                    icon.setTextColor(ThemeUtils.getColor(ctx, R.attr.colorOutline));
+                    GradientDrawable ring = new GradientDrawable();
+                    ring.setShape(GradientDrawable.OVAL);
+                    ring.setStroke(dp(2), ThemeUtils.getColor(ctx, R.attr.colorOutline));
+                    ring.setColor(Color.TRANSPARENT);
+                    iconView.setImageDrawable(ring);
                     break;
             }
-            row.addView(icon);
+            row.addView(iconView, iconLp);
 
             TextView name = new TextView(ctx);
             name.setText(s.name);
@@ -455,7 +498,7 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
                 dur.setText(BuildSessionManager.formatDuration(s.durationMs));
                 dur.setTextColor(ThemeUtils.getColor(ctx, R.attr.colorOnSurfaceVariant));
             } else {
-                dur.setText("—");
+                dur.setText("--");
                 dur.setTextColor(ThemeUtils.getColor(ctx, R.attr.colorOutline));
             }
             row.addView(dur);

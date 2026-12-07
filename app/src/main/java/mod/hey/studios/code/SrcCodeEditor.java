@@ -421,7 +421,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         binding.editor.setText(beforeContent);
 
         boolean textMateLanguage = false;
-        if (title != null && title.endsWith(".java")) {
+        if ((title != null && title.endsWith(".java")) || directJavaEvent || directJavaClass) {
             binding.editor.setEditorLanguage(new SmartCompletionLanguage(new JavaLanguage(), SmartCompletionLanguage.MODE_JAVA));
             languageId = 0;
         } else if (title != null && title.endsWith(".kt")) {
@@ -430,14 +430,14 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                     SmartCompletionLanguage.MODE_KOTLIN));
             languageId = 1;
             textMateLanguage = true;
-        } else if (title != null && title.endsWith(".xml") || getIntent().hasExtra("xml")) {
+        } else if ((title != null && title.endsWith(".xml")) || getIntent().hasExtra("xml") || fromAndroidManifest || directAndroidManifest) {
             binding.editor.setEditorLanguage(new SmartCompletionLanguage(
                     CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML),
                     SmartCompletionLanguage.MODE_XML));
             languageId = 2;
             textMateLanguage = true;
         } else {
-            languageId = 0;
+            languageId = -1;
         }
 
         // Apply the theme matching the active language: a saved TextMate theme
@@ -455,33 +455,38 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         }
         loadToolbar();
 
-        diagnosticsManager = new LiveDiagnosticsManager(
-                binding.editor,
-                languageId,
-                directJavaEvent,
-                (issues, errorCount, warningCount) -> {
-                    currentIssues = issues;
-                    String langLabel = languageId == 1 ? "Kotlin" : (languageId == 2 ? "XML" : "Java");
-                    if (errorCount == 0 && warningCount == 0) {
-                        binding.diagnosticsText.setText("✓ " + langLabel + " • No syntax errors");
-                        binding.diagnosticsText.setTextColor(ThemeUtils.getColor(this, R.attr.colorPrimary));
-                    } else {
-                        StringBuilder sb = new StringBuilder("✗ ").append(langLabel).append(" • ");
-                        if (errorCount > 0) sb.append(errorCount).append(errorCount == 1 ? " error" : " errors");
-                        if (errorCount > 0 && warningCount > 0) sb.append(", ");
-                        if (warningCount > 0) sb.append(warningCount).append(warningCount == 1 ? " warning" : " warnings");
-                        sb.append(" • Tap to view");
-                        binding.diagnosticsText.setText(sb.toString());
-                        binding.diagnosticsText.setTextColor(ThemeUtils.getColor(this,
-                                errorCount > 0 ? R.attr.colorError : R.attr.colorPrimary));
+        if (languageId >= 0) {
+            diagnosticsManager = new LiveDiagnosticsManager(
+                    binding.editor,
+                    languageId,
+                    directJavaEvent,
+                    (issues, errorCount, warningCount) -> {
+                        currentIssues = issues;
+                        String langLabel = languageId == 1 ? "Kotlin" : (languageId == 2 ? "XML" : "Java");
+                        if (errorCount == 0 && warningCount == 0) {
+                            binding.diagnosticsText.setText(langLabel + " • No syntax errors");
+                            binding.diagnosticsText.setTextColor(ThemeUtils.getColor(this, R.attr.colorPrimary));
+                        } else {
+                            StringBuilder sb = new StringBuilder(langLabel).append(" • ");
+                            if (errorCount > 0) sb.append(errorCount).append(errorCount == 1 ? " error" : " errors");
+                            if (errorCount > 0 && warningCount > 0) sb.append(", ");
+                            if (warningCount > 0) sb.append(warningCount).append(warningCount == 1 ? " warning" : " warnings");
+                            sb.append(" • Tap to view");
+                            binding.diagnosticsText.setText(sb.toString());
+                            binding.diagnosticsText.setTextColor(ThemeUtils.getColor(this,
+                                    errorCount > 0 ? R.attr.colorError : R.attr.colorPrimary));
+                        }
                     }
-                }
-        );
-        binding.diagnosticsBar.setOnClickListener(v -> showDiagnosticsDialog());
-        binding.editor.subscribeAlways(ContentChangeEvent.class, event -> {
-            if (diagnosticsManager != null) diagnosticsManager.scheduleCheck(400);
-        });
-        diagnosticsManager.scheduleCheck(150);
+            );
+            binding.diagnosticsBar.setVisibility(View.VISIBLE);
+            binding.diagnosticsBar.setOnClickListener(v -> showDiagnosticsDialog());
+            binding.editor.subscribeAlways(ContentChangeEvent.class, event -> {
+                if (diagnosticsManager != null) diagnosticsManager.scheduleCheck(400);
+            });
+            diagnosticsManager.scheduleCheck(150);
+        } else {
+            binding.diagnosticsBar.setVisibility(View.GONE);
+        }
 
         UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
         // This activity is edge-to-edge, so its window is not resized when the soft keyboard

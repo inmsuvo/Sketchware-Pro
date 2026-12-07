@@ -149,7 +149,7 @@ public final class IncrementalBuildCache {
             }
             copyDirectory(cachedGen, new File(builder.yq.rJavaDirectoryPath));
             LogUtil.d(TAG, "AAPT2 cache HIT: skipped resource compile & link!");
-            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_AAPT2, "⚡ AAPT2 cache HIT — skipped resource compile & link!");
+            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_AAPT2, "AAPT2 cache HIT — skipped resource compile & link!");
             return true;
         } catch (IOException e) {
             LogUtil.w(TAG, "AAPT2 cache restore failed, will rebuild: " + e.getMessage());
@@ -261,7 +261,7 @@ public final class IncrementalBuildCache {
         if (!classesCache.isDirectory()) return false;
         try {
             copyDirectory(classesCache, new File(builder.yq.compiledClassesPath));
-            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_ECJ, "⚡ ECJ cache HIT — restored compiled classes!");
+            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_ECJ, "ECJ cache HIT — restored compiled classes!");
             return true;
         } catch (IOException e) {
             return false;
@@ -360,7 +360,7 @@ public final class IncrementalBuildCache {
         try {
             copyDirectory(cachedDexDir, new File(builder.yq.binDirectoryPath, "dex"));
             LogUtil.d(TAG, "D8 cache HIT: skipped DEX compilation!");
-            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_D8, "⚡ D8 cache HIT — skipped DEX compilation!");
+            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_D8, "D8 cache HIT — skipped DEX compilation!");
             return true;
         } catch (IOException e) {
             return false;

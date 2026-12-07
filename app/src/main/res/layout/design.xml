@@ -71,43 +71,17 @@
                 android:visibility="gone"
                 tools:visibility="visible">
 
-                <View
-                    android:layout_width="36dp"
-                    android:layout_height="4dp"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="6dp"
-                    android:alpha="0.45"
-                    android:background="?attr/colorOnSurfaceVariant" />
-
-                <LinearLayout
+                <TextView
+                    android:id="@+id/progress_text"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:ellipsize="end"
                     android:paddingHorizontal="16dp"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="8dp">
-
-                    <TextView
-                        android:id="@+id/progress_text"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:singleLine="true"
-                        android:textAppearance="?attr/textAppearanceBodyMedium"
-                        tools:text="Building your awesome app..." />
-
-                    <TextView
-                        android:id="@+id/progress_expand_hint"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:alpha="0.7"
-                        android:text="▲ Console"
-                        android:textAppearance="?attr/textAppearanceLabelSmall"
-                        android:textColor="?attr/colorPrimary" />
-                </LinearLayout>
+                    android:paddingTop="10dp"
+                    android:paddingBottom="8dp"
+                    android:singleLine="true"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    tools:text="Building your awesome app..." />
 
                 <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/progress"

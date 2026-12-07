@@ -47,6 +47,8 @@ import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentPagerAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.transition.AutoTransition;
+import androidx.transition.TransitionManager;
 import androidx.viewpager.widget.ViewPager;
 
 import com.besome.sketch.adapters.JavaFileAdapter;
@@ -303,7 +305,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         if (btnOptions != null) {
             btnOptions.setEnabled(!running);
         }
-        binding.progressContainer.setVisibility(running ? View.VISIBLE : View.GONE);
+        int targetVis = running ? View.VISIBLE : View.GONE;
+        if (binding.progressContainer.getVisibility() != targetVis) {
+            if (binding.progressContainer.getParent() instanceof ViewGroup) {
+                AutoTransition tr = new AutoTransition();
+                tr.setDuration(220);
+                TransitionManager.beginDelayedTransition((ViewGroup) binding.progressContainer.getParent(), tr);
+            }
+            binding.progressContainer.setVisibility(targetVis);
+        }
         if (running) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             binding.progressText.setText(session.getCurrentMessage());
