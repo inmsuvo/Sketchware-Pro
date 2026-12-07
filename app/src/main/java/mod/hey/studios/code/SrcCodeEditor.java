@@ -63,7 +63,10 @@ import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import mod.jbk.code.CodeEditorColorSchemes;
 import mod.jbk.code.CodeEditorLanguages;
 import pro.sketchware.R;
+import pro.sketchware.editor.LiveDiagnosticsManager;
+import pro.sketchware.editor.SmartCompletionLanguage;
 import pro.sketchware.mcp.DirectJavaClassManager;
+import io.github.rosemoe.sora.event.ContentChangeEvent;
 import pro.sketchware.activities.preview.LayoutPreviewActivity;
 import pro.sketchware.databinding.CodeEditorHsBinding;
 import pro.sketchware.utility.EditorUtils;
@@ -118,6 +121,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
     private boolean directAndroidManifest;
     private boolean directJavaEvent;
     private boolean directJavaClass;
+    private LiveDiagnosticsManager diagnosticsManager;
+    private List<LiveDiagnosticsManager.Issue> currentIssues = new ArrayList<>();
     private String scId;
     private String activityName;
 
@@ -193,17 +198,21 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         switch (which) {
             default:
             case 0:
-                ed.setEditorLanguage(new JavaLanguage());
+                ed.setEditorLanguage(new SmartCompletionLanguage(new JavaLanguage(), SmartCompletionLanguage.MODE_JAVA));
                 languageId = 0;
                 break;
 
             case 1:
-                ed.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN));
+                ed.setEditorLanguage(new SmartCompletionLanguage(
+                        CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN),
+                        SmartCompletionLanguage.MODE_KOTLIN));
                 languageId = 1;
                 break;
 
             case 2:
-                ed.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML));
+                ed.setEditorLanguage(new SmartCompletionLanguage(
+                        CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML),
+                        SmartCompletionLanguage.MODE_XML));
                 languageId = 2;
                 break;
         }
@@ -412,17 +421,23 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         binding.editor.setText(beforeContent);
 
         boolean textMateLanguage = false;
-        if (title.endsWith(".java")) {
-            binding.editor.setEditorLanguage(new JavaLanguage());
+        if (title != null && title.endsWith(".java")) {
+            binding.editor.setEditorLanguage(new SmartCompletionLanguage(new JavaLanguage(), SmartCompletionLanguage.MODE_JAVA));
             languageId = 0;
-        } else if (title.endsWith(".kt")) {
-            binding.editor.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN));
+        } else if (title != null && title.endsWith(".kt")) {
+            binding.editor.setEditorLanguage(new SmartCompletionLanguage(
+                    CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_KOTLIN),
+                    SmartCompletionLanguage.MODE_KOTLIN));
             languageId = 1;
             textMateLanguage = true;
-        } else if (title.endsWith(".xml")) {
-            binding.editor.setEditorLanguage(CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML));
+        } else if (title != null && title.endsWith(".xml") || getIntent().hasExtra("xml")) {
+            binding.editor.setEditorLanguage(new SmartCompletionLanguage(
+                    CodeEditorLanguages.loadTextMateLanguage(CodeEditorLanguages.SCOPE_NAME_XML),
+                    SmartCompletionLanguage.MODE_XML));
             languageId = 2;
             textMateLanguage = true;
+        } else {
+            languageId = 0;
         }
 
         // Apply the theme matching the active language: a saved TextMate theme
@@ -439,6 +454,34 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             applyEditorTheme(false, hsce.getInt("act_theme", 1));
         }
         loadToolbar();
+
+        diagnosticsManager = new LiveDiagnosticsManager(
+                binding.editor,
+                languageId,
+                directJavaEvent,
+                (issues, errorCount, warningCount) -> {
+                    currentIssues = issues;
+                    String langLabel = languageId == 1 ? "Kotlin" : (languageId == 2 ? "XML" : "Java");
+                    if (errorCount == 0 && warningCount == 0) {
+                        binding.diagnosticsText.setText("✓ " + langLabel + " • No syntax errors");
+                        binding.diagnosticsText.setTextColor(ThemeUtils.getColor(this, R.attr.colorPrimary));
+                    } else {
+                        StringBuilder sb = new StringBuilder("✗ ").append(langLabel).append(" • ");
+                        if (errorCount > 0) sb.append(errorCount).append(errorCount == 1 ? " error" : " errors");
+                        if (errorCount > 0 && warningCount > 0) sb.append(", ");
+                        if (warningCount > 0) sb.append(warningCount).append(warningCount == 1 ? " warning" : " warnings");
+                        sb.append(" • Tap to view");
+                        binding.diagnosticsText.setText(sb.toString());
+                        binding.diagnosticsText.setTextColor(ThemeUtils.getColor(this,
+                                errorCount > 0 ? R.attr.colorError : R.attr.colorPrimary));
+                    }
+                }
+        );
+        binding.diagnosticsBar.setOnClickListener(v -> showDiagnosticsDialog());
+        binding.editor.subscribeAlways(ContentChangeEvent.class, event -> {
+            if (diagnosticsManager != null) diagnosticsManager.scheduleCheck(400);
+        });
+        diagnosticsManager.scheduleCheck(150);
 
         UI.addSystemWindowInsetToPadding(binding.appBarLayout, true, true, true, false);
         // This activity is edge-to-edge, so its window is not resized when the soft keyboard
@@ -654,6 +697,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                     case 8: // Select language
                         showSwitchLanguageDialog(this, binding.editor, (dialog, which) -> {
                             selectLanguage(binding.editor, which);
+                            if (diagnosticsManager != null) diagnosticsManager.setMode(which);
                             // Re-sync the color scheme to match the new language.
                             if (which == 0) {
                                 applyEditorTheme(false, pref.getInt("act_theme", 1));
@@ -825,5 +869,35 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             scheme.setColor(EditorColorScheme.LINE_NUMBER,
                     ColorUtils.calculateLuminance(bg) < 0.5f ? 0xFF8A8A8A : 0xFF616161);
         }
+    }
+    private void showDiagnosticsDialog() {
+        if (currentIssues == null || currentIssues.isEmpty()) {
+            SketchwareUtil.toast("No syntax errors or warnings");
+            return;
+        }
+        String[] labels = new String[currentIssues.size()];
+        for (int i = 0; i < currentIssues.size(); i++) {
+            LiveDiagnosticsManager.Issue issue = currentIssues.get(i);
+            labels[i] = (issue.isError ? "[Error] " : "[Warn] ")
+                    + "Line " + issue.line + ":" + issue.column + " — " + issue.message;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Live Problems (" + currentIssues.size() + ")")
+                .setItems(labels, (d, which) -> {
+                    LiveDiagnosticsManager.Issue issue = currentIssues.get(which);
+                    int lineIdx = Math.max(0, Math.min(issue.line - 1, binding.editor.getLineCount() - 1));
+                    int colIdx = Math.max(0, Math.min(issue.column - 1, binding.editor.getText().getColumnCount(lineIdx)));
+                    binding.editor.setSelection(lineIdx, colIdx);
+                    binding.editor.ensureSelectionVisible();
+                    d.dismiss();
+                })
+                .setNegativeButton(R.string.common_word_cancel, null)
+                .show();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (diagnosticsManager != null) diagnosticsManager.destroy();
+        super.onDestroy();
     }
 }
