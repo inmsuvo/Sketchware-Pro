@@ -224,7 +224,7 @@ jobs:
 
               def sub(val: str) -> str:
                   for k, pv in props.items():
-                      val = val.replace(f"${{{k}}}", pv)
+                      val = val.replace("${" + k + "}", pv)
                   return val
 
               deps: List[Tuple[str, str, str]] = []
