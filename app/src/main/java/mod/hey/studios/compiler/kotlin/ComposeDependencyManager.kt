@@ -95,7 +95,7 @@ object ComposeDependencyManager {
                             minSdk
                         )
                         resolver.resolveDependency(object : DependencyResolver.DependencyResolverCallback() {
-                            override fun downloading(artifact: Artifact) {
+                            override fun onDownloadStart(artifact: Artifact) {
                                 callback?.onStatus("Downloading ${artifact.artifactId}:${artifact.version}...")
                             }
 
@@ -103,10 +103,8 @@ object ComposeDependencyManager {
                                 callback?.onStatus("Dexing ${artifact.artifactId}:${artifact.version}...")
                             }
 
-                            override fun done(dependencies: MutableList<Artifact>) {
-                                for (dep in dependencies) {
-                                    resolvedLibNames.add("${dep.artifactId}-${dep.version}")
-                                }
+                            override fun onTaskCompleted(artifacts: List<String>) {
+                                resolvedLibNames.addAll(artifacts)
                             }
                         })
                     } catch (e: Exception) {
