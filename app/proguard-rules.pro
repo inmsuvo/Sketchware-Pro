@@ -210,10 +210,19 @@
 -keepclassmembers class org.jetbrains.kotlin.cli.common.arguments.** { *; }
 -keep @interface org.jetbrains.kotlin.cli.common.arguments.Argument
 
-# Keep Kotlin compiler (kotlinc), PSI/AST constructors, & embedded IntelliJ runtime for R8 Release builds
--keep class org.jetbrains.kotlin.** { *; }
--keepclassmembers class org.jetbrains.kotlin.** { *; }
--keep class com.intellij.** { *; }
--keepclassmembers class com.intellij.** { *; }
+# Surgical Kotlin compiler PSI/AST, CLI, & Compose plugin reflection keep rules
+# (Avoids keeping unused IntelliJ Swing/IDE classes that cause R8 OOM)
+-keep class org.jetbrains.kotlin.psi.** {
+    public <init>(com.intellij.lang.ASTNode);
+    public <init>(org.jetbrains.kotlin.psi.stubs.**);
+    public <init>(com.intellij.psi.stubs.**);
+}
+-keep class org.jetbrains.kotlin.psi.stubs.** { *; }
+-keep class org.jetbrains.kotlin.lexer.** { *; }
+-keep class org.jetbrains.kotlin.kdoc.** { *; }
+-keep class org.jetbrains.kotlin.diagnostics.** { *; }
+-keep class org.jetbrains.kotlin.compiler.plugin.** { *; }
+-keep class com.intellij.lang.ASTNode { *; }
+-keep class com.intellij.psi.tree.** { *; }
+-keep class com.intellij.psi.stubs.** { *; }
 -keep class androidx.compose.compiler.** { *; }
--keepclassmembers class androidx.compose.compiler.** { *; }
