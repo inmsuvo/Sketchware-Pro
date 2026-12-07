@@ -121,7 +121,9 @@ public final class LiveDiagnosticsManager {
         int warnings = 0;
 
         int lineCount = content.getLineCount();
+        int totalLen = content.length();
         for (Issue issue : issues) {
+            if (totalLen <= 0 || lineCount <= 0) break;
             if (issue.isError) errors++;
             else warnings++;
 
@@ -154,7 +156,7 @@ public final class LiveDiagnosticsManager {
             ));
         }
 
-        editor.setDiagnostics(container);
+        try { editor.setDiagnostics(container); } catch (Throwable ignored) {}
         if (callback != null) {
             callback.onDiagnosticsUpdated(issues, errors, warnings);
         }

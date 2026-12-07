@@ -52,6 +52,7 @@ import io.github.rosemoe.sora.langs.java.JavaLanguage;
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme;
 import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion;
+import io.github.rosemoe.sora.widget.component.EditorDiagnosticTooltipWindow;
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 import io.github.rosemoe.sora.widget.schemes.SchemeEclipse;
@@ -455,6 +456,10 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
         }
         loadToolbar();
 
+        try {
+            binding.editor.getComponent(EditorDiagnosticTooltipWindow.class).setEnabled(false);
+        } catch (Throwable ignored) {
+        }
         if (languageId >= 0) {
             diagnosticsManager = new LiveDiagnosticsManager(
                     binding.editor,
@@ -481,6 +486,7 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
             binding.diagnosticsBar.setVisibility(View.VISIBLE);
             binding.diagnosticsBar.setOnClickListener(v -> showDiagnosticsDialog());
             binding.editor.subscribeAlways(ContentChangeEvent.class, event -> {
+                binding.editor.setDiagnostics(null);
                 if (diagnosticsManager != null) diagnosticsManager.scheduleCheck(400);
             });
             diagnosticsManager.scheduleCheck(150);
