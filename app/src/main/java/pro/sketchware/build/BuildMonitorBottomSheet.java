@@ -568,6 +568,17 @@ public class BuildMonitorBottomSheet extends BottomSheetDialogFragment implement
             meta.append("  •  ");
         }
         meta.append("Cache: ").append(BuildSessionManager.formatSize(cacheBytes));
+        java.util.List<BuildSessionManager.HistoryEntry> hist = session.getHistorySnapshot();
+        if (!hist.isEmpty()) {
+            meta.append("\nRecent: ");
+            for (int i = 0; i < Math.min(3, hist.size()); i++) {
+                BuildSessionManager.HistoryEntry h = hist.get(i);
+                if (i > 0) meta.append("  |  ");
+                meta.append(h.state == BuildSessionManager.State.SUCCESS ? "OK " : "FAIL ")
+                        .append(BuildSessionManager.formatDuration(h.durationMs));
+                if (h.cachedStages > 0) meta.append(" (").append(h.cachedStages).append(" cached)");
+            }
+        }
         metaFooterText.setText(meta.toString());
     }
 

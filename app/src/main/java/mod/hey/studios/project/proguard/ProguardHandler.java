@@ -280,7 +280,7 @@ public class ProguardHandler {
             } catch (NumberFormatException ignored) {
             }
         }
-        return cores;
+        return Math.max(1, Math.min(2, cores / 2));
     }
 
     public boolean isShrinkingEnabled() {

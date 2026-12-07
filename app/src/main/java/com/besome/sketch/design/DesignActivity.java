@@ -121,6 +121,7 @@ import mod.jbk.build.IncrementalBuildCache;
 import pro.sketchware.build.ApkBuildService;
 import pro.sketchware.build.BuildMonitorBottomSheet;
 import pro.sketchware.build.BuildSessionManager;
+import pro.sketchware.build.ProjectInspectorDialog;
 import mod.jbk.diagnostic.CompileErrorSaver;
 import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
@@ -752,6 +753,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         });
         bottomMenu.add(Menu.NONE, 10, Menu.NONE, "Live Build Console").setOnMenuItemClickListener(item -> {
             openBuildMonitorSheet();
+            return true;
+        });
+        bottomMenu.add(Menu.NONE, 11, Menu.NONE, "Project & APK Inspector").setOnMenuItemClickListener(item -> {
+            ProjectInspectorDialog.show(this, sc_id, q);
             return true;
         });
         bottomMenu.add(Menu.NONE, 2, Menu.NONE, R.string.design_clean_temp_files).setVisible(false).setOnMenuItemClickListener(item -> {

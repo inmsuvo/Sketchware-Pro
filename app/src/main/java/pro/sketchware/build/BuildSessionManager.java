@@ -67,6 +67,18 @@ public final class BuildSessionManager {
         }
     }
 
+    public static final class HistoryEntry {
+        public final State state;
+        public final long durationMs;
+        public final int cachedStages;
+
+        HistoryEntry(State state, long durationMs, int cachedStages) {
+            this.state = state;
+            this.durationMs = durationMs;
+            this.cachedStages = cachedStages;
+        }
+    }
+
     public static final class LogEntry {
         public final long elapsedMs;
         public final LogLevel level;
@@ -94,6 +106,7 @@ public final class BuildSessionManager {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<BuildListener> listeners = new CopyOnWriteArrayList<>();
     private final List<LogEntry> logs = Collections.synchronizedList(new ArrayList<>());
+    private final List<HistoryEntry> history = Collections.synchronizedList(new ArrayList<>());
     private final StageInfo[] stages = new StageInfo[STAGE_NAMES.length];
 
     private volatile State state = State.IDLE;
@@ -247,9 +260,27 @@ public final class BuildSessionManager {
         notifyStateChanged();
     }
 
+    private void recordHistory(State finalState) {
+        int cached = 0;
+        for (StageInfo s : stages) {
+            if (s.cacheHit) cached++;
+        }
+        synchronized (history) {
+            history.add(0, new HistoryEntry(finalState, getElapsedMs(), cached));
+            if (history.size() > 5) history.remove(history.size() - 1);
+        }
+    }
+
+    public List<HistoryEntry> getHistorySnapshot() {
+        synchronized (history) {
+            return new ArrayList<>(history);
+        }
+    }
+
     public void finishSuccess(String apkPath) {
         this.endTimeMs = System.currentTimeMillis();
         this.state = State.SUCCESS;
+        recordHistory(State.SUCCESS);
         this.currentStep = 20;
         this.apkPath = apkPath != null ? apkPath : "";
         File f = new File(this.apkPath);
@@ -270,6 +301,7 @@ public final class BuildSessionManager {
         failCurrentStage();
         this.endTimeMs = System.currentTimeMillis();
         this.state = State.FAILED;
+        recordHistory(State.FAILED);
         this.errorLog = errorLog != null ? errorLog : "";
         this.missingFileException = missingFile;
         this.currentMessage = "Build failed after " + formatDuration(getElapsedMs());

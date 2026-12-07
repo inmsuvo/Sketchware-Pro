@@ -63,6 +63,7 @@ import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import mod.jbk.code.CodeEditorColorSchemes;
 import mod.jbk.code.CodeEditorLanguages;
 import pro.sketchware.R;
+import pro.sketchware.editor.EditorSnippetsHelper;
 import pro.sketchware.editor.LiveDiagnosticsManager;
 import pro.sketchware.editor.SmartCompletionLanguage;
 import pro.sketchware.mcp.DirectJavaClassManager;
@@ -635,6 +636,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                 toolbarMenu.add(Menu.NONE, 4, Menu.NONE, R.string.common_word_layout_preview);
             }
             toolbarMenu.add(Menu.NONE, 5, Menu.NONE, R.string.msg_find_amp_replace);
+            toolbarMenu.add(Menu.NONE, 14, Menu.NONE, "Insert Snippet");
+            toolbarMenu.add(Menu.NONE, 15, Menu.NONE, "Go to Line");
             toolbarMenu.add(Menu.NONE, 6, Menu.NONE, R.string.common_word_word_wrap).setCheckable(true).setChecked(local_pref.getBoolean("act_ww", false));
             toolbarMenu.add(Menu.NONE, 7, Menu.NONE, R.string.common_word_pretty_print);
             toolbarMenu.add(Menu.NONE, 8, Menu.NONE, R.string.code_editor_select_language);
@@ -660,6 +663,14 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
 
                     case 3: // Save
                         save();
+                        break;
+
+                    case 14: // Insert Snippet
+                        EditorSnippetsHelper.showInsertSnippetDialog(this, binding.editor, languageId, title);
+                        break;
+
+                    case 15: // Go to Line
+                        EditorSnippetsHelper.showGoToLineDialog(this, binding.editor);
                         break;
 
                     case 7: // Pretty print
