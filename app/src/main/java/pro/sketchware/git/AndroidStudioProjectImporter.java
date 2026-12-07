@@ -400,11 +400,9 @@ public final class AndroidStudioProjectImporter {
 
             // 9. Configure ProjectSettings (Kotlin, Compose, minSdk, targetSdk)
             ProjectSettings ps = new ProjectSettings(scId);
-            ps.setValues(
-                    ProjectSettings.SETTING_MINIMUM_SDK_VERSION, minSdk,
-                    ProjectSettings.SETTING_TARGET_SDK_VERSION, targetSdk,
-                    ProjectSettings.SETTING_ENABLE_COMPOSE, hasCompose ? "true" : "false"
-            );
+            ps.setValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, minSdk);
+            ps.setValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, targetSdk);
+            ps.setValue(ProjectSettings.SETTING_ENABLE_COMPOSE, hasCompose ? "true" : "false");
 
             return new Result(scId, appName);
         } finally {
