@@ -78,35 +78,8 @@ public class ProjectSettingsDialog {
         };
 
         binding.save.setOnClickListener(v -> {
-            boolean nowComposeEnabled = binding.cbEnableCompose.isChecked();
             settings.setValues(preferences);
             dialog.dismiss();
-            if (nowComposeEnabled && !ComposeDependencyManager.isComposeReady(settings.sc_id)) {
-                AlertDialog progressDialog = new MaterialAlertDialogBuilder(activity)
-                        .setTitle("Setting up Jetpack Compose")
-                        .setMessage("Preparing Compose compiler plugin & Android libraries...")
-                        .setCancelable(false)
-                        .show();
-                ComposeDependencyManager.setupComposeForProject(settings.sc_id, new ComposeDependencyManager.ProgressCallback() {
-                    @Override
-                    public void onStatus(String message) {
-                        activity.runOnUiThread(() -> {
-                            if (!activity.isFinishing() && progressDialog.isShowing()) {
-                                progressDialog.setMessage(message);
-                            }
-                        });
-                    }
-
-                    @Override
-                    public void onComplete(boolean success, String summary) {
-                        activity.runOnUiThread(() -> {
-                            if (progressDialog.isShowing()) progressDialog.dismiss();
-                            if (success) SketchwareUtil.toast(summary);
-                            else SketchwareUtil.toastError(summary);
-                        });
-                    }
-                });
-            }
         });
         binding.cancel.setOnClickListener(v -> dialog.dismiss());
 

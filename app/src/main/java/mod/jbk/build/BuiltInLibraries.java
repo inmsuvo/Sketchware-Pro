@@ -7,7 +7,15 @@ import androidx.annotation.NonNull;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipEntry;
+import pro.sketchware.utility.FileUtil;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -612,6 +620,111 @@ public class BuiltInLibraries {
             /* Extract testkey.zip to testkey/ */
             new KB().a(testkeyArchivePath, testkeyDirectoryPath);
         }
+        extractComposeAssetsIfPresent(progressReceivers);
+    }
+
+    public static synchronized void extractComposeAssetsIfPresent(@NonNull BuildProgressReceiver... progressReceivers) {
+        if (!EXTRACTED_COMPILE_ASSETS_PATH.exists()) {
+            EXTRACTED_COMPILE_ASSETS_PATH.mkdirs();
+        }
+        String composeAsset = "libs/compose.zip";
+        try (InputStream ignored = SketchApplication.getContext().getAssets().open(composeAsset)) {
+            // asset exists
+        } catch (IOException e) {
+            return;
+        }
+
+        File composeArchive = new File(EXTRACTED_COMPILE_ASSETS_PATH, "compose.zip");
+        File manifestListFile = new File(EXTRACTED_COMPILE_ASSETS_PATH, "compose_libs.txt");
+        if (!ProjectBuilder.hasFileChanged(composeAsset, composeArchive.getAbsolutePath())
+                && manifestListFile.exists()
+                && !FileUtil.readFile(manifestListFile.getAbsolutePath()).trim().isEmpty()) {
+            return;
+        }
+
+        for (BuildProgressReceiver receiver : progressReceivers) {
+            receiver.onProgress("Extracting built-in Jetpack Compose libraries...", 4);
+        }
+
+        EXTRACTED_BUILT_IN_LIBRARIES_PATH.mkdirs();
+        EXTRACTED_BUILT_IN_LIBRARY_DEX_FILES_PATH.mkdirs();
+        Set<String> extractedLibs = new LinkedHashSet<>();
+
+        try (InputStream rawIn = SketchApplication.getContext().getAssets().open(composeAsset);
+             ZipInputStream zis = new ZipInputStream(rawIn)) {
+            byte[] buf = new byte[16384];
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName().replace('\\', '/');
+                while (name.startsWith("/")) name = name.substring(1);
+                if (name.startsWith("compose/")) {
+                    name = name.substring("compose/".length());
+                }
+                if (name.isEmpty() || name.contains("..")
+                        || name.endsWith("/lint.jar") || name.equals("lint.jar")) {
+                    zis.closeEntry();
+                    continue;
+                }
+                int firstSlash = name.indexOf('/');
+                if (firstSlash <= 0) {
+                    zis.closeEntry();
+                    continue;
+                }
+                String folderName = name.substring(0, firstSlash);
+                if (folderName.toLowerCase().contains("compose-compiler-plugin")) {
+                    zis.closeEntry();
+                    continue;
+                }
+                extractedLibs.add(folderName);
+
+                File outFile = new File(EXTRACTED_BUILT_IN_LIBRARIES_PATH, name);
+                if (entry.isDirectory()) {
+                    outFile.mkdirs();
+                } else {
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        int len;
+                        while ((len = zis.read(buf)) > 0) {
+                            fos.write(buf, 0, len);
+                        }
+                    }
+                }
+                zis.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to extract built-in Jetpack Compose libraries: " + e.getMessage(), e);
+        }
+
+        StringBuilder validLibs = new StringBuilder();
+        for (String libName : extractedLibs) {
+            File libDir = new File(EXTRACTED_BUILT_IN_LIBRARIES_PATH, libName);
+            File dexSrc = new File(libDir, "classes.dex");
+            File jarSrc = new File(libDir, "classes.jar");
+            if (!dexSrc.exists() && !jarSrc.exists()) continue;
+            if (dexSrc.exists()) {
+                File dexDst = new File(EXTRACTED_BUILT_IN_LIBRARY_DEX_FILES_PATH, libName + ".dex");
+                FileUtil.copyFile(dexSrc.getAbsolutePath(), dexDst.getAbsolutePath());
+            }
+            if (validLibs.length() > 0) validLibs.append("\n");
+            validLibs.append(libName);
+        }
+        FileUtil.writeFile(manifestListFile.getAbsolutePath(), validLibs.toString());
+    }
+
+    public static List<String> getExtractedComposeLibraryNames() {
+        List<String> result = new ArrayList<>();
+        File manifestListFile = new File(EXTRACTED_COMPILE_ASSETS_PATH, "compose_libs.txt");
+        if (!manifestListFile.exists()) {
+            extractComposeAssetsIfPresent();
+        }
+        if (manifestListFile.exists()) {
+            for (String line : FileUtil.readFile(manifestListFile.getAbsolutePath()).split("\n")) {
+                String trimmed = line.trim();
+                if (!trimmed.isEmpty()) result.add(trimmed);
+            }
+        }
+        return result;
     }
 
     public static void maybeExtractAndroidJar(@NonNull BuildProgressReceiver... receivers) {

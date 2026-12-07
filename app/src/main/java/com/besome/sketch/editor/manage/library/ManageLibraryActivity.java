@@ -39,6 +39,7 @@ import dev.aldi.sayuti.editor.manage.ManageLocalLibraryActivity;
 import mod.hey.studios.activity.managers.nativelib.ManageNativelibsActivity;
 import mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesActivity;
 import mod.jbk.editor.manage.library.ExcludeBuiltInLibrariesLibraryItemView;
+import mod.hey.studios.project.ProjectSettings;
 import pro.sketchware.R;
 import pro.sketchware.databinding.ManageLibraryBinding;
 import pro.sketchware.utility.AnalyticsHelper;
@@ -60,6 +61,7 @@ public class ManageLibraryActivity extends BaseAppCompatActivity implements View
     private ProjectLibraryBean compatLibraryBean;
     private ProjectLibraryBean admobLibraryBean;
     private ProjectLibraryBean googleMapLibraryBean;
+    private LibraryItemView composeLibraryItem;
 
     private String originalFirebaseUseYn = "N";
     private String originalCompatUseYn = "N";
@@ -160,6 +162,33 @@ public class ManageLibraryActivity extends BaseAppCompatActivity implements View
         }
         parent.addLibraryItem(libraryItemView, addDivider);
         libraryItems.add(libraryItemView);
+    }
+
+    private void addComposeLibraryItem(LibraryCategoryView parent) {
+        composeLibraryItem = new LibraryItemView(this);
+        composeLibraryItem.icon.setImageResource(R.drawable.ic_mtrl_code);
+        composeLibraryItem.title.setText("Jetpack Compose");
+        composeLibraryItem.description.setText("Built-in declarative UI toolkit (uses bundled compose.zip)");
+        refreshComposeCardState();
+        composeLibraryItem.setOnClickListener(v -> {
+            ProjectSettings ps = new ProjectSettings(sc_id);
+            boolean current = ProjectSettings.SETTING_GENERIC_VALUE_TRUE.equals(
+                    ps.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, ProjectSettings.SETTING_GENERIC_VALUE_FALSE)
+            );
+            ps.setValue(ProjectSettings.SETTING_ENABLE_COMPOSE, current ? "false" : "true");
+            refreshComposeCardState();
+        });
+        parent.addLibraryItem(composeLibraryItem, true);
+    }
+
+    private void refreshComposeCardState() {
+        if (composeLibraryItem == null || sc_id == null) return;
+        ProjectSettings ps = new ProjectSettings(sc_id);
+        boolean enabled = ProjectSettings.SETTING_GENERIC_VALUE_TRUE.equals(
+                ps.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, ProjectSettings.SETTING_GENERIC_VALUE_FALSE)
+        );
+        composeLibraryItem.enabled.setText(enabled ? "ON" : "OFF");
+        composeLibraryItem.enabled.setSelected(enabled);
     }
 
     private void addCustomLibraryItem(int type, LibraryCategoryView parent) {
@@ -412,6 +441,7 @@ public class ManageLibraryActivity extends BaseAppCompatActivity implements View
         LibraryCategoryView basicCategory = addCategoryItem(null);
         addLibraryItem(compatLibraryBean, basicCategory);
         addCustomLibraryItem(ProjectLibraryBean.PROJECT_LIB_TYPE_MATERIAL3, basicCategory);
+        addComposeLibraryItem(basicCategory);
         addLibraryItem(firebaseLibraryBean, basicCategory);
         addLibraryItem(admobLibraryBean, basicCategory);
         addLibraryItem(googleMapLibraryBean, basicCategory, false);

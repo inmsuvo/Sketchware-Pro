@@ -5,6 +5,7 @@ import java.io.File;
 import a.a.a.ProjectBuilder;
 import a.a.a.yq;
 import mod.jbk.build.BuildProgressReceiver;
+import mod.hey.studios.project.ProjectSettings;
 import mod.jbk.build.BuiltInLibraries;
 import pro.sketchware.util.library.BuiltInLibraryManager;
 import pro.sketchware.utility.FileUtil;
@@ -18,8 +19,17 @@ public class KotlinCompilerBridge {
     }
 
     public static void maybeAddKotlinBuiltInLibraryDependenciesIfPossible(ProjectBuilder builder, BuiltInLibraryManager builtInLibraryManager) {
-        if (KotlinCompilerUtil.areAnyKtFilesPresent(builder)) {
+        boolean composeEnabled = ProjectSettings.SETTING_GENERIC_VALUE_TRUE.equals(
+                builder.settings.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, ProjectSettings.SETTING_GENERIC_VALUE_FALSE)
+        );
+        if (KotlinCompilerUtil.areAnyKtFilesPresent(builder) || composeEnabled) {
             builtInLibraryManager.addLibrary(BuiltInLibraries.JETBRAINS_KOTLIN_STDLIB);
+        }
+        if (composeEnabled) {
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_ACTIVITY);
+            for (String composeLib : BuiltInLibraries.getExtractedComposeLibraryNames()) {
+                builtInLibraryManager.addLibrary(composeLib);
+            }
         }
     }
 

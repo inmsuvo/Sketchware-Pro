@@ -1,6 +1,8 @@
 package a.a.a;
 
+import java.io.File;
 import java.util.Objects;
+import pro.sketchware.utility.FileUtil;
 
 import mod.jbk.build.BuiltInLibraries;
 import pro.sketchware.util.library.BuiltInLibraryUtils;
@@ -16,13 +18,22 @@ public class Jp {
 
     public Jp(String libraryName) {
         name = libraryName;
-        hasResources = BuiltInLibraryUtils.hasResources(libraryName);
-        hasAssets = libraryName.equals(BuiltInLibraries.CODEVIEW);
-        if (hasResources || hasAssets) {
-            packageName = BuiltInLibraryUtils.getPackageName(libraryName);
-        } else {
-            packageName = "";
+        boolean res = BuiltInLibraryUtils.hasResources(libraryName);
+        if (!res) {
+            File resDir = new File(BuiltInLibraries.getLibraryPath(libraryName), "res");
+            String[] list = resDir.isDirectory() ? resDir.list() : null;
+            res = list != null && list.length > 0;
         }
+        hasResources = res;
+        hasAssets = libraryName.equals(BuiltInLibraries.CODEVIEW);
+        String pkg = (hasResources || hasAssets) ? BuiltInLibraryUtils.getPackageName(libraryName) : "";
+        if ((pkg == null || pkg.isEmpty()) && hasResources) {
+            File cfg = new File(BuiltInLibraries.getLibraryPath(libraryName), "config");
+            if (cfg.exists()) {
+                pkg = FileUtil.readFile(cfg.getAbsolutePath()).trim();
+            }
+        }
+        packageName = pkg != null ? pkg : "";
     }
 
     @Override
