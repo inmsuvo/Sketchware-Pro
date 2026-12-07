@@ -209,3 +209,11 @@
 -keep class org.jetbrains.kotlin.cli.common.arguments.** { *; }
 -keepclassmembers class org.jetbrains.kotlin.cli.common.arguments.** { *; }
 -keep @interface org.jetbrains.kotlin.cli.common.arguments.Argument
+
+# Keep Kotlin compiler (kotlinc), PSI/AST constructors, & embedded IntelliJ runtime for R8 Release builds
+-keep class org.jetbrains.kotlin.** { *; }
+-keepclassmembers class org.jetbrains.kotlin.** { *; }
+-keep class com.intellij.** { *; }
+-keepclassmembers class com.intellij.** { *; }
+-keep class androidx.compose.compiler.** { *; }
+-keepclassmembers class androidx.compose.compiler.** { *; }
