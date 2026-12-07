@@ -36,7 +36,7 @@ import java.util.Map;
 
 import a.a.a.eC;
 import a.a.a.jC;
-import mod.agus.jcoderz.handle.component.ReturnMoreblockManager;
+import mod.hey.studios.moreblock.ReturnMoreblockManager;
 
 /**
  * Smart AST-based Java-to-Blocks converter powered by JavaParser 17.
