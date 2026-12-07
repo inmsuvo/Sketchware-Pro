@@ -6,7 +6,9 @@ import static com.besome.sketch.Config.VAR_DEFAULT_TARGET_SDK_VERSION;
 import android.app.Activity;
 import android.view.View;
 
+import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 import mod.hey.studios.compiler.kotlin.ComposeDependencyManager;
@@ -79,17 +81,26 @@ public class ProjectSettingsDialog {
             boolean nowComposeEnabled = binding.cbEnableCompose.isChecked();
             settings.setValues(preferences);
             dialog.dismiss();
-            if (nowComposeEnabled && !wasComposeEnabled) {
-                SketchwareUtil.toast("Setting up Jetpack Compose plugin & libraries in background...");
+            if (nowComposeEnabled && !ComposeDependencyManager.isComposeReady(settings.sc_id)) {
+                AlertDialog progressDialog = new MaterialAlertDialogBuilder(activity)
+                        .setTitle("Setting up Jetpack Compose")
+                        .setMessage("Preparing Compose compiler plugin & Android libraries...")
+                        .setCancelable(false)
+                        .show();
                 ComposeDependencyManager.setupComposeForProject(settings.sc_id, new ComposeDependencyManager.ProgressCallback() {
                     @Override
                     public void onStatus(String message) {
-                        activity.runOnUiThread(() -> SketchwareUtil.toast(message));
+                        activity.runOnUiThread(() -> {
+                            if (!activity.isFinishing() && progressDialog.isShowing()) {
+                                progressDialog.setMessage(message);
+                            }
+                        });
                     }
 
                     @Override
                     public void onComplete(boolean success, String summary) {
                         activity.runOnUiThread(() -> {
+                            if (progressDialog.isShowing()) progressDialog.dismiss();
                             if (success) SketchwareUtil.toast(summary);
                             else SketchwareUtil.toastError(summary);
                         });

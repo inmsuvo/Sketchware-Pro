@@ -17,11 +17,10 @@ import java.net.URL
 
 /**
  * Manages Jetpack Compose setup for Sketchware Pro projects:
- * 1) Downloads the Kotlin Compose Compiler Plugin JAR matched to KotlinVersion.CURRENT
- *    (org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:<ver>) from Maven Central.
- * 2) Resolves & downloads required Jetpack Compose AARs + transitive dependencies via DependencyResolver
- *    (Google Maven + Maven Central, highest-version conflict resolution, AAR extraction, D8 desugaring).
- * 3) Auto-registers the resolved local libraries into the project's local_library config.
+ * 1) Downloads the Kotlin Compose Compiler Plugin JAR matched to KotlinVersion.CURRENT.
+ * 2) Resolves & downloads actual Android AAR (-android) Jetpack Compose artifacts + transitive
+ *    dependencies via DependencyResolver (Google Maven + Maven Central, AAR extraction, D8 desugaring).
+ * 3) Auto-enables both root and transitive Compose local libraries in the project's local_library config.
  */
 object ComposeDependencyManager {
 
@@ -30,12 +29,22 @@ object ComposeDependencyManager {
 
     data class Coord(val group: String, val artifact: String, val version: String)
 
+    // Compose 1.6+ uses KMP POMs for bare artifacts; use explicit -android AAR coordinates
+    // so DependencyResolver downloads & extracts the real Android AARs + classes.jar + res!
     @JvmField
     val REQUIRED_COMPOSE_DEPS: List<Coord> = listOf(
-        Coord("androidx.compose.runtime", "runtime", "1.7.6"),
-        Coord("androidx.compose.ui", "ui", "1.7.6"),
-        Coord("androidx.compose.foundation", "foundation", "1.7.6"),
-        Coord("androidx.compose.material3", "material3", "1.3.1"),
+        Coord("androidx.compose.runtime", "runtime-android", "1.7.6"),
+        Coord("androidx.compose.runtime", "runtime-saveable-android", "1.7.6"),
+        Coord("androidx.compose.ui", "ui-unit-android", "1.7.6"),
+        Coord("androidx.compose.ui", "ui-geometry-android", "1.7.6"),
+        Coord("androidx.compose.ui", "ui-graphics-android", "1.7.6"),
+        Coord("androidx.compose.ui", "ui-text-android", "1.7.6"),
+        Coord("androidx.compose.ui", "ui-android", "1.7.6"),
+        Coord("androidx.compose.animation", "animation-core-android", "1.7.6"),
+        Coord("androidx.compose.animation", "animation-android", "1.7.6"),
+        Coord("androidx.compose.foundation", "foundation-layout-android", "1.7.6"),
+        Coord("androidx.compose.foundation", "foundation-android", "1.7.6"),
+        Coord("androidx.compose.material3", "material3-android", "1.3.1"),
         Coord("androidx.activity", "activity-compose", "1.9.3"),
         Coord("androidx.lifecycle", "lifecycle-runtime-ktx", "2.8.7"),
         Coord("androidx.savedstate", "savedstate-ktx", "1.2.1")
@@ -55,6 +64,19 @@ object ComposeDependencyManager {
     }
 
     @JvmStatic
+    fun isComposeReady(scId: String): Boolean {
+        val plugin = getCachedComposePluginJar()
+        if (!plugin.exists() || plugin.length() < 100_000L) return false
+        val mll = ManageLocalLibrary(scId)
+        val enabled = mll.list.mapNotNull { it["name"]?.toString() }
+        val hasRuntime = enabled.any { it.contains("runtime-android") }
+        val hasUi = enabled.any { it.contains("ui-android") }
+        val hasMaterial3 = enabled.any { it.contains("material3-android") }
+        val hasActivityCompose = enabled.any { it.contains("activity-compose") }
+        return hasRuntime && hasUi && hasMaterial3 && hasActivityCompose
+    }
+
+    @JvmStatic
     fun setupComposeForProject(scId: String, callback: ProgressCallback?) {
         Thread {
             try {
@@ -68,7 +90,6 @@ object ComposeDependencyManager {
                     downloadFile(url, pluginJar)
                 }
 
-                // Also copy into project's kt_plugins directory so KotlinCompilerUtil picks it up directly
                 val projectPluginDir = File(FilePathUtil().getPathKotlinCompilerPlugins(scId))
                 projectPluginDir.mkdirs()
                 val projectPluginJar = File(projectPluginDir, pluginJar.name)
@@ -76,14 +97,24 @@ object ComposeDependencyManager {
                     pluginJar.copyTo(projectPluginJar, overwrite = true)
                 }
 
-                // 2. Resolve & download Compose libraries via Sketchware Pro's DependencyResolver
+                // 2. Resolve & download Compose -android AARs via DependencyResolver
                 val buildSettings = BuildSettings(scId)
                 val projectSettings = ProjectSettings(scId)
                 val minSdk = maxOf(21, projectSettings.getMinSdkVersion())
                 val resolvedLibNames = LinkedHashSet<String>()
+                val localLibsRoot = File(FileUtil.getExternalStorageDir(), ".sketchware/libs/local_libs")
 
                 for ((idx, coord) in REQUIRED_COMPOSE_DEPS.withIndex()) {
-                    val label = "${coord.group}:${coord.artifact}:${coord.version}"
+                    val prefix = "${coord.artifact}-${coord.version}"
+                    // Check if already downloaded & dexed in local_libs
+                    val existing = localLibsRoot.listFiles()?.firstOrNull {
+                        it.isDirectory && it.name.startsWith(prefix) && File(it, "classes.jar").exists()
+                    }
+                    if (existing != null) {
+                        resolvedLibNames.add(existing.name)
+                        continue
+                    }
+
                     callback?.onStatus("Resolving (${idx + 1}/${REQUIRED_COMPOSE_DEPS.size}): ${coord.artifact}...")
                     try {
                         val resolver = DependencyResolver(
@@ -107,18 +138,22 @@ object ComposeDependencyManager {
                                 resolvedLibNames.addAll(artifacts)
                             }
                         })
+                        // Also explicitly include root artifact folder if DependencyResolver wrote it
+                        localLibsRoot.listFiles()?.filter {
+                            it.isDirectory && it.name.startsWith(prefix) && File(it, "classes.jar").exists()
+                        }?.forEach { resolvedLibNames.add(it.name) }
                     } catch (e: Exception) {
-                        LogUtil.w(TAG, "Partial warning resolving $label: ${e.message}")
+                        LogUtil.w(TAG, "Warning resolving ${coord.artifact}: ${e.message}")
                     }
                 }
 
-                // 3. Auto-enable resolved Compose libraries in project's local_library config
+                // 3. Auto-enable all resolved Compose libraries in project's local_library config
                 callback?.onStatus("Enabling Compose libraries in project...")
                 val enabledCount = enableResolvedLibraries(scId, resolvedLibNames)
 
                 callback?.onComplete(
                     true,
-                    "Jetpack Compose ready! Plugin ($ver) installed & $enabledCount Compose libraries enabled."
+                    "Jetpack Compose ready! Plugin ($ver) installed & $enabledCount libraries active."
                 )
             } catch (e: Exception) {
                 LogUtil.e(TAG, "Failed to setup Jetpack Compose: ${e.message}", e)
@@ -135,11 +170,12 @@ object ComposeDependencyManager {
         val existingNames = list.mapNotNull { it["name"]?.toString() }.toMutableSet()
 
         val localLibsRoot = File(FileUtil.getExternalStorageDir(), ".sketchware/libs/local_libs")
-        var added = 0
+        var totalMatched = 0
         for (libName in libNames) {
-            if (existingNames.contains(libName)) continue
             val libDir = File(localLibsRoot, libName)
             if (!libDir.exists() || !libDir.isDirectory) continue
+            totalMatched++
+            if (existingNames.contains(libName)) continue
 
             val item = HashMap<String, Any>()
             item["name"] = libName
@@ -153,11 +189,10 @@ object ComposeDependencyManager {
             }
             list.add(item)
             existingNames.add(libName)
-            added++
         }
 
         FileUtil.writeFile(configPath, Gson().toJson(list))
-        return added
+        return totalMatched
     }
 
     private fun downloadFile(urlStr: String, target: File) {
