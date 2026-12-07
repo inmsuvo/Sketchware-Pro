@@ -1,0 +1,483 @@
+name: Build Jetpack Compose Pack (compose.zip)
+
+on:
+  workflow_dispatch:
+    inputs:
+      min_api:
+        description: "Minimum Android API level for D8 desugaring"
+        required: false
+        default: "26"
+        type: string
+      commit_to_repo:
+        description: "Auto-commit compose.zip into app/src/main/assets/libs/compose.zip"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-compose-zip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download, D8-desugar, and package compose.zip
+        env:
+          MIN_API: ${{ inputs.min_api || '26' }}
+        run: |
+          python3 - << 'PYEOF'
+          import concurrent.futures
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          import urllib.error
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          import zipfile
+          from pathlib import Path
+          from typing import Dict, List, Optional, Set, Tuple
+
+          REPOS = [
+              "https://dl.google.com/dl/android/maven2",
+              "https://repo1.maven.org/maven2",
+          ]
+          R8_FALLBACK_URL = (
+              "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.7.18/r8-8.7.18.jar"
+          )
+
+          # Pure Jetpack Compose + non-built-in runtime libraries only
+          ROOT_DEPENDENCIES: List[Tuple[str, str, str]] = [
+              ("androidx.activity", "activity-compose", "1.9.3"),
+              ("androidx.compose.ui", "ui-android", "1.7.6"),
+              ("androidx.compose.ui", "ui-graphics-android", "1.7.6"),
+              ("androidx.compose.ui", "ui-geometry-android", "1.7.6"),
+              ("androidx.compose.ui", "ui-text-android", "1.7.6"),
+              ("androidx.compose.ui", "ui-unit-android", "1.7.6"),
+              ("androidx.compose.ui", "ui-util-android", "1.7.6"),
+              ("androidx.compose.ui", "ui-tooling-preview-android", "1.7.6"),
+              ("androidx.compose.foundation", "foundation-android", "1.7.6"),
+              ("androidx.compose.foundation", "foundation-layout-android", "1.7.6"),
+              ("androidx.compose.animation", "animation-android", "1.7.6"),
+              ("androidx.compose.animation", "animation-core-android", "1.7.6"),
+              ("androidx.compose.runtime", "runtime-android", "1.7.6"),
+              ("androidx.compose.runtime", "runtime-saveable-android", "1.7.6"),
+              ("androidx.compose.material3", "material3-android", "1.3.1"),
+              ("androidx.compose.material", "material-icons-core-android", "1.7.6"),
+              ("androidx.compose.material", "material-ripple-android", "1.7.6"),
+              ("androidx.lifecycle", "lifecycle-runtime-compose", "2.6.2"),
+              ("androidx.lifecycle", "lifecycle-viewmodel-compose", "2.6.2"),
+              ("androidx.lifecycle", "lifecycle-common-java8", "2.6.2"),
+              ("androidx.savedstate", "savedstate-ktx", "1.2.1"),
+              ("androidx.autofill", "autofill", "1.0.0"),
+          ]
+
+          # Already built into Sketchware Pro's libs.zip / dexs.zip (auto-linked in KotlinCompilerBridge)
+          SKIP_ALREADY_IN_SKETCHWARE: Set[Tuple[str, str]] = {
+              ("androidx.activity", "activity"),
+              ("androidx.activity", "activity-ktx"),
+              ("androidx.annotation", "annotation"),
+              ("androidx.annotation", "annotation-jvm"),
+              ("androidx.annotation", "annotation-experimental"),
+              ("androidx.arch.core", "core-common"),
+              ("androidx.arch.core", "core-runtime"),
+              ("androidx.collection", "collection"),
+              ("androidx.collection", "collection-jvm"),
+              ("androidx.concurrent", "concurrent-futures"),
+              ("androidx.core", "core"),
+              ("androidx.core", "core-ktx"),
+              ("androidx.core", "core-viewtree"),
+              ("androidx.customview", "customview"),
+              ("androidx.customview", "customview-poolingcontainer"),
+              ("androidx.emoji2", "emoji2"),
+              ("androidx.emoji2", "emoji2-views-helper"),
+              ("androidx.graphics", "graphics-shapes"),
+              ("androidx.graphics", "graphics-shapes-android"),
+              ("androidx.interpolator", "interpolator"),
+              ("androidx.lifecycle", "lifecycle-common"),
+              ("androidx.lifecycle", "lifecycle-common-jvm"),
+              ("androidx.lifecycle", "lifecycle-livedata"),
+              ("androidx.lifecycle", "lifecycle-livedata-core"),
+              ("androidx.lifecycle", "lifecycle-process"),
+              ("androidx.lifecycle", "lifecycle-runtime"),
+              ("androidx.lifecycle", "lifecycle-runtime-android"),
+              ("androidx.lifecycle", "lifecycle-runtime-ktx"),
+              ("androidx.lifecycle", "lifecycle-service"),
+              ("androidx.lifecycle", "lifecycle-viewmodel"),
+              ("androidx.lifecycle", "lifecycle-viewmodel-android"),
+              ("androidx.lifecycle", "lifecycle-viewmodel-ktx"),
+              ("androidx.lifecycle", "lifecycle-viewmodel-savedstate"),
+              ("androidx.savedstate", "savedstate"),
+              ("androidx.startup", "startup-runtime"),
+              ("androidx.tracing", "tracing"),
+              ("androidx.versionedparcelable", "versionedparcelable"),
+              ("org.jetbrains.kotlin", "kotlin-stdlib"),
+              ("org.jetbrains.kotlin", "kotlin-stdlib-common"),
+              ("org.jetbrains.kotlin", "kotlin-stdlib-jdk7"),
+              ("org.jetbrains.kotlin", "kotlin-stdlib-jdk8"),
+              ("org.jetbrains.kotlinx", "kotlinx-coroutines-android"),
+              ("org.jetbrains.kotlinx", "kotlinx-coroutines-core"),
+              ("org.jetbrains.kotlinx", "kotlinx-coroutines-core-jvm"),
+              ("org.jetbrains", "annotations"),
+              ("org.jspecify", "jspecify"),
+              ("com.google.guava", "listenablefuture"),
+          }
+
+          PINNED_VERSIONS: Dict[Tuple[str, str], str] = {
+              ("androidx.lifecycle", "lifecycle-runtime-compose"): "2.6.2",
+              ("androidx.lifecycle", "lifecycle-viewmodel-compose"): "2.6.2",
+          }
+
+          KMP_REDIRECTS: Dict[Tuple[str, str], Tuple[str, str]] = {
+              ("androidx.compose.ui", "ui"): ("androidx.compose.ui", "ui-android"),
+              ("androidx.compose.ui", "ui-graphics"): ("androidx.compose.ui", "ui-graphics-android"),
+              ("androidx.compose.ui", "ui-geometry"): ("androidx.compose.ui", "ui-geometry-android"),
+              ("androidx.compose.ui", "ui-text"): ("androidx.compose.ui", "ui-text-android"),
+              ("androidx.compose.ui", "ui-unit"): ("androidx.compose.ui", "ui-unit-android"),
+              ("androidx.compose.ui", "ui-util"): ("androidx.compose.ui", "ui-util-android"),
+              ("androidx.compose.ui", "ui-tooling-preview"): ("androidx.compose.ui", "ui-tooling-preview-android"),
+              ("androidx.compose.foundation", "foundation"): ("androidx.compose.foundation", "foundation-android"),
+              ("androidx.compose.foundation", "foundation-layout"): ("androidx.compose.foundation", "foundation-layout-android"),
+              ("androidx.compose.animation", "animation"): ("androidx.compose.animation", "animation-android"),
+              ("androidx.compose.animation", "animation-core"): ("androidx.compose.animation", "animation-core-android"),
+              ("androidx.compose.runtime", "runtime"): ("androidx.compose.runtime", "runtime-android"),
+              ("androidx.compose.runtime", "runtime-saveable"): ("androidx.compose.runtime", "runtime-saveable-android"),
+              ("androidx.compose.material3", "material3"): ("androidx.compose.material3", "material3-android"),
+              ("androidx.compose.material", "material-icons-core"): ("androidx.compose.material", "material-icons-core-android"),
+              ("androidx.compose.material", "material-ripple"): ("androidx.compose.material", "material-ripple-android"),
+          }
+
+          UA = "SketchwarePro-ComposePackCI/1.0"
+
+
+          def http_get(url: str, timeout: int = 30) -> Optional[bytes]:
+              req = urllib.request.Request(url, headers={"User-Agent": UA})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      return r.read() if r.status == 200 else None
+              except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                  return None
+
+
+          def download_file(url: str, dest: Path, timeout: int = 90) -> bool:
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              req = urllib.request.Request(url, headers={"User-Agent": UA})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      if r.status != 200:
+                          return False
+                      with open(dest, "wb") as f:
+                          shutil.copyfileobj(r, f)
+                      return True
+              except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                  return False
+
+
+          def maven_rel(g: str, a: str, v: str, ext: str) -> str:
+              return f"{g.replace('.', '/')}/{a}/{v}/{a}-{v}.{ext}"
+
+
+          def clean_ver(v: str) -> str:
+              v = v.strip()
+              if v.startswith(("[", "(")):
+                  v = v.strip("[]()").split(",")[0].strip()
+              return v
+
+
+          def ver_key(v: str) -> Tuple:
+              return tuple(
+                  (0, int(p), "") if p.isdigit() else (1, 0, p)
+                  for p in re.split(r"[.\-+]", clean_ver(v))
+              )
+
+
+          def parse_pom(pom_bytes: bytes) -> Tuple[str, List[Tuple[str, str, str]]]:
+              try:
+                  root = ET.fromstring(pom_bytes)
+              except ET.ParseError:
+                  return "jar", []
+              ns = root.tag.split("}")[0] + "}" if root.tag.startswith("{") else ""
+
+              def txt(el, tag, default=""):
+                  c = el.find(f"{ns}{tag}")
+                  return c.text.strip() if c is not None and c.text else default
+
+              packaging = txt(root, "packaging", "jar")
+              props = {"project.version": txt(root, "version", "")}
+              props_el = root.find(f"{ns}properties")
+              if props_el is not None:
+                  for c in props_el:
+                      if c.text:
+                          props[c.tag.replace(ns, "")] = c.text.strip()
+
+              def sub(val: str) -> str:
+                  for k, pv in props.items():
+                      val = val.replace(f"${{{k}}}", pv)
+                  return val
+
+              deps: List[Tuple[str, str, str]] = []
+              deps_el = root.find(f"{ns}dependencies")
+              if deps_el is not None:
+                  for d in deps_el.findall(f"{ns}dependency"):
+                      if txt(d, "scope", "compile") not in ("compile", "runtime"):
+                          continue
+                      if txt(d, "optional", "false").lower() == "true":
+                          continue
+                      g, a, v = sub(txt(d, "groupId")), sub(txt(d, "artifactId")), clean_ver(sub(txt(d, "version")))
+                      if g and a and v and "${" not in v:
+                          deps.append((g, a, v))
+              return packaging, deps
+
+
+          def parse_module(mod_bytes: bytes) -> Tuple[Optional[str], List[Tuple[str, str, str]]]:
+              try:
+                  data = json.loads(mod_bytes.decode("utf-8"))
+              except Exception:
+                  return None, []
+              chosen = None
+              for pref in (
+                  "releaseRuntimeElements-published",
+                  "androidReleaseRuntimeElements-published",
+                  "releaseRuntimeElements",
+                  "runtimeElements",
+                  "jvmRuntimeElements-published",
+                  "jvmRuntimeElements",
+              ):
+                  for var in data.get("variants", []):
+                      if var.get("name") == pref:
+                          chosen = var
+                          break
+                  if chosen:
+                      break
+              if not chosen:
+                  return None, []
+              avail = chosen.get("available-at")
+              deps: List[Tuple[str, str, str]] = []
+              if avail:
+                  g, a, v = avail.get("group"), avail.get("module"), avail.get("version")
+                  if g and a and v:
+                      deps.append((g, a, clean_ver(v)))
+                  return "redirect", deps
+              ext = None
+              files = chosen.get("files", [])
+              if files:
+                  fname = files[0].get("name", "")
+                  ext = "aar" if fname.endswith(".aar") else ("jar" if fname.endswith(".jar") else None)
+              for dep in chosen.get("dependencies", []):
+                  g, a = dep.get("group"), dep.get("module")
+                  vo = dep.get("version", {})
+                  v = clean_ver(vo.get("requires") or vo.get("strictly") or vo.get("prefers") or "")
+                  if g and a and v:
+                      deps.append((g, a, v))
+              return ext, deps
+
+
+          def resolve_all() -> Dict[Tuple[str, str], Tuple[str, str, str]]:
+              resolved: Dict[Tuple[str, str], Tuple[str, str, str]] = {}
+              queue = list(ROOT_DEPENDENCIES)
+              visited: Set[Tuple[str, str, str]] = set()
+              print("[1/4] Resolving pure Compose dependencies...")
+              while queue:
+                  g, a, v = queue.pop(0)
+                  if "compose-compiler-plugin" in a or a.endswith(("-test", "-testing")):
+                      continue
+                  if (g, a) in KMP_REDIRECTS:
+                      g, a = KMP_REDIRECTS[(g, a)]
+                  if (g, a) in PINNED_VERSIONS:
+                      v = PINNED_VERSIONS[(g, a)]
+                  if (g, a) in SKIP_ALREADY_IN_SKETCHWARE:
+                      continue
+                  if (g, a) in resolved:
+                      if (g, a) in PINNED_VERSIONS or ver_key(v) <= ver_key(resolved[(g, a)][0]):
+                          continue
+                  if (g, a, v) in visited:
+                      continue
+                  visited.add((g, a, v))
+                  pom_bytes, repo = None, None
+                  for r in REPOS:
+                      pom_bytes = http_get(f"{r}/{maven_rel(g, a, v, 'pom')}")
+                      if pom_bytes is not None:
+                          repo = r
+                          break
+                  if pom_bytes is None or repo is None:
+                      if a.endswith("-android"):
+                          base_a = a[: -len("-android")]
+                          if (g, base_a) not in SKIP_ALREADY_IN_SKETCHWARE:
+                              queue.append((g, base_a, v))
+                      continue
+                  packaging, pom_deps = parse_pom(pom_bytes)
+                  mod_bytes = http_get(f"{repo}/{maven_rel(g, a, v, 'module')}")
+                  mod_ext, mod_deps = parse_module(mod_bytes) if mod_bytes else (None, [])
+                  if mod_ext == "redirect" and mod_deps:
+                      queue.extend(mod_deps)
+                      continue
+                  ext = mod_ext if mod_ext in ("aar", "jar") else ("aar" if packaging == "aar" else "jar")
+                  if packaging == "pom" and mod_ext is None:
+                      queue.extend(pom_deps)
+                      continue
+                  resolved[(g, a)] = (v, ext, repo)
+                  print(f"  + {g}:{a}:{v} ({ext})")
+                  queue.extend(mod_deps if mod_deps else pom_deps)
+              return resolved
+
+
+          def find_d8_and_android_jar(work: Path) -> Tuple[List[str], Optional[Path]]:
+              android_jar: Optional[Path] = None
+              d8_cmd: Optional[List[str]] = None
+              for env_key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+                  sdk = os.environ.get(env_key)
+                  if not sdk:
+                      continue
+                  platforms = Path(sdk) / "platforms"
+                  if platforms.is_dir() and android_jar is None:
+                      jars = sorted(platforms.glob("android-*/android.jar"), reverse=True)
+                      if jars:
+                          android_jar = jars[0]
+                  bt = Path(sdk) / "build-tools"
+                  if bt.is_dir() and d8_cmd is None:
+                      for td in sorted(bt.iterdir(), reverse=True):
+                          cand = td / "d8"
+                          if cand.is_file():
+                              d8_cmd = [str(cand)]
+                              break
+              if d8_cmd is None:
+                  r8_jar = work / "r8.jar"
+                  print("Downloading R8/D8 jar...")
+                  assert download_file(R8_FALLBACK_URL, r8_jar), "Failed to download r8.jar"
+                  d8_cmd = ["java", "-Xmx1536m", "-cp", str(r8_jar), "com.android.tools.r8.D8"]
+              return d8_cmd, android_jar
+
+
+          def main() -> None:
+              min_api = os.environ.get("MIN_API", "26")
+              work = Path("build_compose_pack_work").resolve()
+              raw_dir = work / "raw"
+              stage_dir = work / "staged"
+              shutil.rmtree(work, ignore_errors=True)
+              raw_dir.mkdir(parents=True)
+              stage_dir.mkdir(parents=True)
+
+              resolved = resolve_all()
+              print(f"\n[2/4] Downloading & extracting {len(resolved)} libraries...")
+
+              def fetch_and_extract(item):
+                  (g, a), (v, ext, repo) = item
+                  folder = f"{a}-{v}"
+                  raw = raw_dir / f"{a}-{v}.{ext}"
+                  if not download_file(f"{repo}/{maven_rel(g, a, v, ext)}", raw):
+                      alt = "jar" if ext == "aar" else "aar"
+                      raw = raw_dir / f"{a}-{v}.{alt}"
+                      if not download_file(f"{repo}/{maven_rel(g, a, v, alt)}", raw):
+                          raise RuntimeError(f"Download failed: {g}:{a}:{v}")
+                      ext = alt
+                  lib_dir = stage_dir / folder
+                  lib_dir.mkdir(parents=True, exist_ok=True)
+                  if ext == "jar":
+                      shutil.copy2(raw, lib_dir / "classes.jar")
+                  else:
+                      with zipfile.ZipFile(raw, "r") as zf:
+                          for m in zf.namelist():
+                              if m.endswith("/") or ".." in m or m.endswith("lint.jar"):
+                                  continue
+                              if m in ("classes.jar", "AndroidManifest.xml", "R.txt", "public.txt") or m.startswith(("res/", "assets/")):
+                                  dst = lib_dir / m
+                                  dst.parent.mkdir(parents=True, exist_ok=True)
+                                  with zf.open(m) as src, open(dst, "wb") as out:
+                                      shutil.copyfileobj(src, out)
+                  manifest = lib_dir / "AndroidManifest.xml"
+                  if manifest.is_file():
+                      pkg = ET.parse(manifest).getroot().attrib.get("package", "").strip()
+                      if pkg:
+                          (lib_dir / "config").write_text(pkg, encoding="utf-8")
+                  res_dir = lib_dir / "res"
+                  if res_dir.is_dir() and not any(res_dir.rglob("*")):
+                      shutil.rmtree(res_dir)
+                  return folder
+
+              folders: List[str] = []
+              with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                  for folder in pool.map(fetch_and_extract, sorted(resolved.items())):
+                      folders.append(folder)
+                      print(f"  [EXTRACTED] {folder}")
+
+              # Collect all classes.jar for full Java 8 lambda/interface desugaring classpath
+              all_jars = [
+                  stage_dir / f / "classes.jar"
+                  for f in sorted(folders)
+                  if (stage_dir / f / "classes.jar").is_file()
+              ]
+              d8_cmd, android_jar = find_d8_and_android_jar(work)
+              print(f"\n[3/4] Running D8 (min-api={min_api}, full Java 8 desugaring) on {len(all_jars)} JARs...")
+              print(f"  D8: {' '.join(d8_cmd)}")
+              print(f"  android.jar: {android_jar}")
+
+              def dex_one(folder: str) -> None:
+                  lib_dir = stage_dir / folder
+                  jar = lib_dir / "classes.jar"
+                  if not jar.is_file():
+                      return
+                  with zipfile.ZipFile(jar, "r") as zf:
+                      if not any(n.endswith(".class") for n in zf.namelist()):
+                          return
+                  cmd = list(d8_cmd) + ["--release", "--min-api", str(min_api), "--output", str(lib_dir)]
+                  if android_jar is not None:
+                      cmd.extend(["--lib", str(android_jar)])
+                  for cp_jar in all_jars:
+                      if cp_jar != jar:
+                          cmd.extend(["--classpath", str(cp_jar)])
+                  cmd.append(str(jar))
+                  res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                  if res.returncode != 0 or not (lib_dir / "classes.dex").is_file():
+                      raise RuntimeError(f"D8 failed for {folder}:\n{res.stderr}")
+                  print(f"  [DEX OK] {folder}")
+
+              with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                  list(pool.map(dex_one, sorted(folders)))
+
+              out_zip = Path("compose.zip").resolve()
+              print(f"\n[4/4] Packaging {len(folders)} libraries into {out_zip} ...")
+              with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                  for folder in sorted(folders):
+                      for p in sorted((stage_dir / folder).rglob("*")):
+                          if p.is_file():
+                              zf.write(p, p.relative_to(stage_dir).as_posix())
+
+              with zipfile.ZipFile(out_zip, "r") as zf:
+                  assert zf.testzip() is None, "ZIP integrity check failed!"
+                  dex_count = sum(1 for n in zf.namelist() if n.endswith("/classes.dex"))
+                  print(f"SUCCESS: compose.zip = {out_zip.stat().st_size / (1024*1024):.2f} MB, {len(folders)} libs, {dex_count} desugared DEX files")
+
+
+          if __name__ == "__main__":
+              main()
+          PYEOF
+
+      - name: Upload compose.zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-zip
+          path: compose.zip
+          retention-days: 30
+
+      - name: Commit compose.zip into repo (if enabled)
+        if: ${{ inputs.commit_to_repo }}
+        run: |
+          mkdir -p app/src/main/assets/libs
+          cp compose.zip app/src/main/assets/libs/compose.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/libs/compose.zip
+          git diff --staged --quiet || git commit -m "Update built-in Jetpack Compose pack (compose.zip)"
+          git push
