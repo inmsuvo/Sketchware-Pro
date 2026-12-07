@@ -167,21 +167,24 @@ public class ProjectsFragment extends DA {
         opts.setMultipleSelection(false);
         opts.setExtensions(new String[]{"zip"});
         opts.setTitle("Select Android Studio Project (.zip)");
-        FilePickerCallback cb = files -> {
-            if (files.isEmpty() || getActivity() == null) return;
-            AndroidStudioProjectImporter.importZipWithDialog(getActivity(), files.get(0),
-                    new AndroidStudioProjectImporter.ImportCallback() {
-                        @Override
-                        public void onImportSuccess(String scId, String projectName) {
-                            SketchwareUtil.toast("Imported: " + projectName);
-                            refreshProjectsList();
-                        }
+        FilePickerCallback cb = new FilePickerCallback() {
+            @Override
+            public void onFilesSelected(java.util.List<? extends java.io.File> files) {
+                if (files.isEmpty() || getActivity() == null) return;
+                AndroidStudioProjectImporter.importZipWithDialog(getActivity(), files.get(0),
+                        new AndroidStudioProjectImporter.ImportCallback() {
+                            @Override
+                            public void onImportSuccess(String scId, String projectName) {
+                                SketchwareUtil.toast("Imported: " + projectName);
+                                refreshProjectsList();
+                            }
 
-                        @Override
-                        public void onImportError(String errorMessage) {
-                            SketchwareUtil.toastError("Import failed: " + errorMessage);
-                        }
-                    });
+                            @Override
+                            public void onImportError(String errorMessage) {
+                                SketchwareUtil.toastError("Import failed: " + errorMessage);
+                            }
+                        });
+            }
         };
         new FilePickerDialogFragment(opts, cb).show(getChildFragmentManager(), "as_zip_picker");
     }

@@ -254,7 +254,7 @@ public final class GitHubSyncManager {
         ProjectSettings ps = new ProjectSettings(scId);
         String minSdk = ps.getValue(ProjectSettings.SETTING_MINIMUM_SDK_VERSION, "24");
         String targetSdk = ps.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, "34");
-        boolean kotlin = "true".equals(ps.getValue(ProjectSettings.SETTING_ENABLE_KOTLIN, "false"));
+        boolean kotlin = "true".equals(ps.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, "false")) || hasKtFiles(new File(Environment.getExternalStorageDirectory(), ".sketchware/data/" + scId + "/files/java"));
         boolean compose = "true".equals(ps.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, "false"));
 
         // Gradle files
@@ -296,8 +296,8 @@ public final class GitHubSyncManager {
         if (workspace != null && workspace.androidManifestPath != null && new File(workspace.androidManifestPath).isFile()) {
             map.put("app/src/main/AndroidManifest.xml", readBytes(new File(workspace.androidManifestPath)));
         }
-        if (workspace != null && workspace.javaDirectoryPath != null) {
-            collectDir(new File(workspace.javaDirectoryPath), "app/src/main/java", map);
+        if (workspace != null && workspace.javaFilesPath != null) {
+            collectDir(new File(workspace.javaFilesPath), "app/src/main/java", map);
         }
         collectDir(new File(dataFiles, "java"), "app/src/main/java", map);
         if (workspace != null && workspace.resDirectoryPath != null) {
@@ -310,6 +310,17 @@ public final class GitHubSyncManager {
         collectDir(new File(dataFiles, "assets"), "app/src/main/assets", map);
 
         return map;
+    }
+
+    private static boolean hasKtFiles(File dir) {
+        if (!dir.isDirectory()) return false;
+        File[] list = dir.listFiles();
+        if (list == null) return false;
+        for (File f : list) {
+            if (f.isDirectory() && hasKtFiles(f)) return true;
+            if (f.getName().endsWith(".kt")) return true;
+        }
+        return false;
     }
 
     private static void collectDir(File dir, String prefix, Map<String, byte[]> out) throws Exception {

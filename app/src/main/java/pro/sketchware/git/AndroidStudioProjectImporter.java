@@ -42,7 +42,6 @@ import javax.crypto.spec.SecretKeySpec;
 import a.a.a.wq;
 import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.project.backup.BackupFactory;
-import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import pro.sketchware.utility.FileUtil;
 import pro.sketchware.utility.SketchwareUtil;
 
@@ -387,8 +386,6 @@ public final class AndroidStudioProjectImporter {
                 }
                 File customManifest = new File(dataDir, "AndroidManifest.xml");
                 FileUtil.writeFile(customManifest.getAbsolutePath(), manifestText);
-                // Also ensure direct manifest edit flag is readable
-                AndroidManifestInjector.getAppAttrs(scId);
             }
 
             // 8. Initialize minimal empty Sketchware data files so DesignActivity opens cleanly
@@ -406,7 +403,6 @@ public final class AndroidStudioProjectImporter {
             ps.setValues(
                     ProjectSettings.SETTING_MINIMUM_SDK_VERSION, minSdk,
                     ProjectSettings.SETTING_TARGET_SDK_VERSION, targetSdk,
-                    ProjectSettings.SETTING_ENABLE_KOTLIN, hasKotlin ? "true" : "false",
                     ProjectSettings.SETTING_ENABLE_COMPOSE, hasCompose ? "true" : "false"
             );
 
