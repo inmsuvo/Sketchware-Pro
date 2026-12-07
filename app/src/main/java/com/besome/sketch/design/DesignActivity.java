@@ -297,7 +297,7 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         btnRun.setEnabled(!running || !session.isCanceled());
         btnRun.setBackgroundTintList(ColorStateList.valueOf(ThemeUtils.getColor(this, running ? R.attr.colorErrorContainer : R.attr.colorPrimary)));
         btnRun.setIcon(ContextCompat.getDrawable(this, running ? R.drawable.ic_mtrl_stop : R.drawable.ic_mtrl_run));
-        btnRun.setIconTintList(ColorStateList.valueOf(ThemeUtils.getColor(this, running ? R.attr.colorOnErrorContainer : R.attr.colorSurfaceContainerLowest)));
+        btnRun.setIconTint(ColorStateList.valueOf(ThemeUtils.getColor(this, running ? R.attr.colorOnErrorContainer : R.attr.colorSurfaceContainerLowest)));
         btnRun.setTextColor(ColorStateList.valueOf(ThemeUtils.getColor(this, running ? R.attr.colorOnErrorContainer : R.attr.colorSurfaceContainerLowest)));
         btnRun.setText(running ? R.string.design_stop : R.string.common_word_run);
         if (btnOptions != null) {
