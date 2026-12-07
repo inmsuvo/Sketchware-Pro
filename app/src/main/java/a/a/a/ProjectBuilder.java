@@ -74,6 +74,7 @@ import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.hey.studios.util.SystemLogPrinter;
 import mod.jbk.build.BuildProgressReceiver;
 import mod.jbk.build.BuiltInLibraries;
+import mod.jbk.build.IncrementalBuildCache;
 import mod.jbk.build.compiler.dex.DexCompiler;
 import mod.jbk.build.compiler.resource.ResourceCompiler;
 import mod.jbk.util.LogUtil;
@@ -262,9 +263,18 @@ public class ProjectBuilder {
         FileUtil.makeDir(yq.binDirectoryPath + File.separator + "dex");
         if (!shrinkerSkipped && proguard.isShrinkingEnabled() && proguard.isR8Enabled()) return;
 
+        String d8Fingerprint = IncrementalBuildCache.computeD8Fingerprint(this);
+        if (IncrementalBuildCache.tryRestoreD8(this, d8Fingerprint)) {
+            if (progressReceiver != null) {
+                progressReceiver.onProgress("DEX unchanged (using cache)...", 17);
+            }
+            return;
+        }
+
         long savedTimeMillis = System.currentTimeMillis();
         try {
             DexCompiler.compileDexFiles(this);
+            IncrementalBuildCache.saveD8(this, d8Fingerprint);
             LogUtil.d(TAG, "D8 took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
         } catch (Exception e) {
             LogUtil.e(TAG, "D8 failed to process .class files", e);
@@ -549,18 +559,72 @@ public class ProjectBuilder {
                 LogUtil.w(TAG, "Failed to delete file " + rJavaFileWithoutPackage.getAbsolutePath());
             }
 
-            /* Start compiling */
-            org.eclipse.jdt.internal.compiler.batch.Main main = new org.eclipse.jdt.internal.compiler.batch.Main(outWriter, errWriter, false, null, null);
-            LogUtil.d(TAG, "Running Eclipse compiler with these arguments: " + args);
-            main.compile(args.toArray(new String[0]));
+            /* Smart Incremental ECJ Check (Full Skip or Per-File Incremental with Safe Full Fallback) */
+            ArrayList<File> sourceRoots = new ArrayList<>();
+            sourceRoots.add(new File(yq.javaFilesPath));
+            sourceRoots.add(new File(yq.rJavaDirectoryPath));
+            if (FileUtil.isExistFile(pathJava)) sourceRoots.add(new File(pathJava));
+            if (FileUtil.isExistFile(pathBroadcast)) sourceRoots.add(new File(pathBroadcast));
+            if (FileUtil.isExistFile(pathService)) sourceRoots.add(new File(pathService));
 
-            LogUtil.d(TAG, "System.out of Eclipse compiler: " + outOutputStream.getOut());
-            if (main.globalErrorsCount <= 0) {
-                LogUtil.d(TAG, "System.err of Eclipse compiler: " + errOutputStream.getOut());
-                LogUtil.d(TAG, "Compiling Java files took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
-            } else {
-                LogUtil.e(TAG, "Failed to compile Java files");
-                throw new zy(errOutputStream.getOut());
+            IncrementalBuildCache.EcjPlan ecjPlan = IncrementalBuildCache.planEcjBuild(this, sourceRoots);
+            if (ecjPlan.fullCacheHit && IncrementalBuildCache.restoreEcjClasses(this)) {
+                LogUtil.d(TAG, "ECJ cache HIT: skipped Java compilation (0 files changed)!");
+                if (progressReceiver != null) {
+                    progressReceiver.onProgress("Java unchanged (using cache)...", 13);
+                }
+                return;
+            }
+
+            boolean compiledIncrementally = false;
+            if (ecjPlan.canIncrementalCompile && IncrementalBuildCache.restoreEcjClasses(this)) {
+                ArrayList<String> incArgs = new ArrayList<>();
+                incArgs.add("-" + build_settings.getValue(BuildSettings.SETTING_JAVA_VERSION,
+                        BuildSettings.SETTING_JAVA_VERSION_1_7));
+                incArgs.add("-nowarn");
+                if (!build_settings.getValue(BuildSettings.SETTING_NO_WARNINGS,
+                        BuildSettings.SETTING_GENERIC_VALUE_TRUE).equals(BuildSettings.SETTING_GENERIC_VALUE_TRUE)) {
+                    incArgs.add("-deprecation");
+                }
+                incArgs.add("-d");
+                incArgs.add(yq.compiledClassesPath);
+                incArgs.add("-cp");
+                incArgs.add(yq.compiledClassesPath + File.pathSeparator + getClasspath());
+                incArgs.add("-proc:none");
+                for (File changedFile : ecjPlan.changedJavaFiles) {
+                    incArgs.add(changedFile.getAbsolutePath());
+                }
+
+                EclipseOutOutputStream incOut = new EclipseOutOutputStream();
+                EclipseErrOutputStream incErr = new EclipseErrOutputStream();
+                org.eclipse.jdt.internal.compiler.batch.Main incMain = new org.eclipse.jdt.internal.compiler.batch.Main(
+                        new PrintWriter(incOut), new PrintWriter(incErr), false, null, null);
+                LogUtil.d(TAG, "Running incremental ECJ on " + ecjPlan.changedJavaFiles.size() + " changed file(s)");
+                incMain.compile(incArgs.toArray(new String[0]));
+                if (incMain.globalErrorsCount <= 0) {
+                    compiledIncrementally = true;
+                    IncrementalBuildCache.saveEcjCache(this, ecjPlan);
+                    LogUtil.d(TAG, "Incremental ECJ succeeded in " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+                } else {
+                    LogUtil.w(TAG, "Incremental ECJ reported errors; falling back to full Java compile");
+                }
+            }
+
+            if (!compiledIncrementally) {
+                /* Start full compiling */
+                org.eclipse.jdt.internal.compiler.batch.Main main = new org.eclipse.jdt.internal.compiler.batch.Main(outWriter, errWriter, false, null, null);
+                LogUtil.d(TAG, "Running Eclipse compiler with these arguments: " + args);
+                main.compile(args.toArray(new String[0]));
+
+                LogUtil.d(TAG, "System.out of Eclipse compiler: " + outOutputStream.getOut());
+                if (main.globalErrorsCount <= 0) {
+                    LogUtil.d(TAG, "System.err of Eclipse compiler: " + errOutputStream.getOut());
+                    IncrementalBuildCache.saveEcjCache(this, ecjPlan);
+                    LogUtil.d(TAG, "Compiling Java files took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
+                } else {
+                    LogUtil.e(TAG, "Failed to compile Java files");
+                    throw new zy(errOutputStream.getOut());
+                }
             }
         }
     }

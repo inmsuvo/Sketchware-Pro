@@ -17,6 +17,7 @@ import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.project.ProjectSettings;
 import mod.jbk.build.BuildProgressReceiver;
 import mod.jbk.build.BuiltInLibraries;
+import mod.jbk.build.IncrementalBuildCache;
 import mod.jbk.diagnostic.MissingFileException;
 import mod.jbk.util.LogUtil;
 import pro.sketchware.SketchApplication;
@@ -113,6 +114,14 @@ public class ResourceCompiler {
 
         @Override
         public void compile() throws zy, MissingFileException {
+            String aapt2Fingerprint = IncrementalBuildCache.computeAapt2Fingerprint(buildHelper, buildAppBundle);
+            if (IncrementalBuildCache.tryRestoreAapt2(buildHelper, aapt2Fingerprint)) {
+                if (progressListener != null) {
+                    progressListener.onProgressUpdate("Resources unchanged (using cache)...", 11);
+                }
+                return;
+            }
+
             String outputPath = buildHelper.yq.binDirectoryPath + File.separator + "res";
             emptyOrCreateDirectory(outputPath);
 
@@ -140,6 +149,7 @@ public class ResourceCompiler {
                 optimizeResources();
                 LogUtil.d(TAG + ":c", "Minifying resources took " + (System.currentTimeMillis() - savedTimeMillis) + " ms");
             }
+            IncrementalBuildCache.saveAapt2(buildHelper, aapt2Fingerprint);
         }
 
         /**

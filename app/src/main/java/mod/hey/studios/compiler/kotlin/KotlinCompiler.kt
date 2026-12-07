@@ -4,12 +4,16 @@ import a.a.a.ProjectBuilder
 import mod.hey.studios.build.BuildSettings
 import mod.hey.studios.compiler.kotlin.KotlinCompilerUtil.*
 import mod.hey.studios.project.ProjectSettings
+import mod.jbk.build.IncrementalBuildCache
 import mod.jbk.util.LogUtil
 import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.config.Services
 import java.io.File
 import java.security.MessageDigest
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Stabilized Android Kotlin compiler wrapper for Sketchware Pro:
@@ -40,8 +44,9 @@ class KotlinCompiler(
 
         val mKotlinHome = File(KotlinCompilerBridge.getKotlinHome(workspace)).apply { mkdirs() }
         val mClassOutput = File(workspace.compiledClassesPath).apply { mkdirs() }
-        val mKotlinCacheDir = File(workspace.binDirectoryPath, "kotlin_classes_cache")
-        val fingerprintFile = File(workspace.binDirectoryPath, "kotlin_build_fingerprint.txt")
+        val persistentKtRoot = IncrementalBuildCache.getKotlinCacheDir(workspace)
+        val mKotlinCacheDir = File(persistentKtRoot, "classes")
+        val fingerprintFile = File(persistentKtRoot, "fingerprint.txt")
 
         // 1. Build clean, deduplicated classpath (only existing files/dirs)
         val cleanClasspathEntries = buildCleanClasspathEntries()
@@ -179,20 +184,46 @@ class KotlinCompiler(
         val list = ArrayList<File>()
         val seen = HashSet<String>()
         for (plugin in getCompilerPlugins(workspace)) {
+            // Skip external JVM compose-compiler-plugin JARs (Android ART loads the in-APK DEXed plugin via stub below)
+            if (plugin.name.contains("compose-compiler-plugin", ignoreCase = true)) continue
             if (plugin.exists() && plugin.length() > 0 && seen.add(plugin.absolutePath)) {
                 list.add(plugin)
             }
         }
-        // Auto-attach Compose compiler plugin if Enable Jetpack Compose is ON
+        // Auto-attach in-APK DEXed Compose compiler plugin via lightweight service-descriptor stub JAR
         if (ProjectSettings.SETTING_GENERIC_VALUE_TRUE ==
             builder.settings.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, ProjectSettings.SETTING_GENERIC_VALUE_FALSE)
         ) {
-            val composePlugin = ComposeDependencyManager.getCachedComposePluginJar()
-            if (composePlugin.exists() && composePlugin.length() > 0 && seen.add(composePlugin.absolutePath)) {
-                list.add(composePlugin)
+            val stubJar = ensureInApkComposePluginStubJar()
+            if (stubJar.exists() && seen.add(stubJar.absolutePath)) {
+                list.add(stubJar)
             }
         }
         return list
+    }
+
+    /**
+     * Creates a minimal JAR containing only META-INF/services entries for ComposePluginRegistrar
+     * and ComposeCommandLineProcessor. Because kotlin-compose-compiler-plugin:2.1.21 is compiled
+     * directly into Sketchware Pro's APK DEX, ServiceLoaderLite resolves the classes via the
+     * parent Android PathClassLoader without failing on URLClassLoader .class loading.
+     */
+    private fun ensureInApkComposePluginStubJar(): File {
+        val dir = File(KotlinCompilerBridge.getKotlinHome(workspace)).apply { mkdirs() }
+        val stub = File(dir, "compose-plugin-registrar-stub.jar")
+        if (stub.exists() && stub.length() > 0) return stub
+        ZipOutputStream(FileOutputStream(stub)).use { zos ->
+            zos.putNextEntry(ZipEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"))
+            zos.write("androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar
+".toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+
+            zos.putNextEntry(ZipEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor"))
+            zos.write("androidx.compose.compiler.plugins.kotlin.ComposeCommandLineProcessor
+".toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+        return stub
     }
 
     private fun resolveJvmTarget(): String {
