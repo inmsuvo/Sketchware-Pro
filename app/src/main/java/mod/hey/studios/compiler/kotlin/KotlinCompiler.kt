@@ -214,13 +214,11 @@ class KotlinCompiler(
         if (stub.exists() && stub.length() > 0) return stub
         ZipOutputStream(FileOutputStream(stub)).use { zos ->
             zos.putNextEntry(ZipEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar"))
-            zos.write("androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar
-".toByteArray(Charsets.UTF_8))
+            zos.write("androidx.compose.compiler.plugins.kotlin.ComposePluginRegistrar\n".toByteArray(Charsets.UTF_8))
             zos.closeEntry()
 
             zos.putNextEntry(ZipEntry("META-INF/services/org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor"))
-            zos.write("androidx.compose.compiler.plugins.kotlin.ComposeCommandLineProcessor
-".toByteArray(Charsets.UTF_8))
+            zos.write("androidx.compose.compiler.plugins.kotlin.ComposeCommandLineProcessor\n".toByteArray(Charsets.UTF_8))
             zos.closeEntry()
         }
         return stub
