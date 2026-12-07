@@ -23,6 +23,8 @@ import mod.hey.studios.build.BuildSettings;
 import mod.hey.studios.project.ProjectSettings;
 import mod.hey.studios.project.stringfog.StringfogHandler;
 import mod.jbk.util.LogUtil;
+import pro.sketchware.SketchApplication;
+import pro.sketchware.build.BuildSessionManager;
 import pro.sketchware.utility.FileUtil;
 
 /**
@@ -43,9 +45,44 @@ public final class IncrementalBuildCache {
     }
 
     public static File getCacheRoot(yq workspace) {
-        File dir = new File(workspace.projectMyscPath, ".inc_cache");
+        return getCacheRootForProject(workspace.sc_id);
+    }
+
+    public static File getCacheRootForProject(String scId) {
+        String safeId = (scId == null || scId.isEmpty()) ? "default" : scId;
+        File base = new File(SketchApplication.getContext().getCacheDir(), "inc_build_cache");
+        File dir = new File(base, safeId);
         if (!dir.exists()) dir.mkdirs();
         return dir;
+    }
+
+    public static long getCacheSizeBytes(String scId) {
+        if (scId == null || scId.isEmpty()) return 0L;
+        File base = new File(SketchApplication.getContext().getCacheDir(), "inc_build_cache");
+        File dir = new File(base, scId);
+        return dir.exists() ? folderSize(dir) : 0L;
+    }
+
+    public static long clearCache(String scId) {
+        if (scId == null || scId.isEmpty()) return 0L;
+        File base = new File(SketchApplication.getContext().getCacheDir(), "inc_build_cache");
+        File dir = new File(base, scId);
+        long size = dir.exists() ? folderSize(dir) : 0L;
+        if (dir.exists()) {
+            FileUtil.deleteFile(dir.getAbsolutePath());
+        }
+        return size;
+    }
+
+    private static long folderSize(File f) {
+        if (f == null || !f.exists()) return 0L;
+        if (f.isFile()) return f.length();
+        long sum = 0L;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) sum += folderSize(c);
+        }
+        return sum;
     }
 
     public static File getKotlinCacheDir(yq workspace) {
@@ -112,6 +149,7 @@ public final class IncrementalBuildCache {
             }
             copyDirectory(cachedGen, new File(builder.yq.rJavaDirectoryPath));
             LogUtil.d(TAG, "AAPT2 cache HIT: skipped resource compile & link!");
+            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_AAPT2, "⚡ AAPT2 cache HIT — skipped resource compile & link!");
             return true;
         } catch (IOException e) {
             LogUtil.w(TAG, "AAPT2 cache restore failed, will rebuild: " + e.getMessage());
@@ -223,6 +261,7 @@ public final class IncrementalBuildCache {
         if (!classesCache.isDirectory()) return false;
         try {
             copyDirectory(classesCache, new File(builder.yq.compiledClassesPath));
+            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_ECJ, "⚡ ECJ cache HIT — restored compiled classes!");
             return true;
         } catch (IOException e) {
             return false;
@@ -261,8 +300,8 @@ public final class IncrementalBuildCache {
                     feed(md, ";cp=" + f.getAbsolutePath() + ":" + f.length() + ":" + f.lastModified());
                 }
             }
-            // Hash any pre-existing Kotlin .class files in compiledClassesPath
-            hashDirectoryMetadata(md, new File(builder.yq.compiledClassesPath));
+            // Hash content of any pre-existing Kotlin .class files (not mtime, since bin/ is recreated each build)
+            hashDirectoryContents(md, new File(builder.yq.compiledClassesPath));
             return toHex(md.digest());
         } catch (Exception e) {
             return "";
@@ -321,6 +360,7 @@ public final class IncrementalBuildCache {
         try {
             copyDirectory(cachedDexDir, new File(builder.yq.binDirectoryPath, "dex"));
             LogUtil.d(TAG, "D8 cache HIT: skipped DEX compilation!");
+            BuildSessionManager.get().markStageCached(BuildSessionManager.STAGE_D8, "⚡ D8 cache HIT — skipped DEX compilation!");
             return true;
         } catch (IOException e) {
             return false;

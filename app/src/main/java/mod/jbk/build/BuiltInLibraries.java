@@ -563,7 +563,15 @@ public class BuiltInLibraries {
         return getLibraryProguardConfiguration(libraryName).getAbsolutePath();
     }
 
+    private static volatile boolean compileAssetsVerified = false;
+
     public static void extractCompileAssets(@NonNull BuildProgressReceiver... progressReceivers) {
+        if (compileAssetsVerified
+                && EXTRACTED_BUILT_IN_LIBRARIES_PATH.isDirectory()
+                && EXTRACTED_BUILT_IN_LIBRARY_DEX_FILES_PATH.isDirectory()
+                && new File(EXTRACTED_COMPILE_ASSETS_PATH, "android.jar").exists()) {
+            return;
+        }
         if (!EXTRACTED_COMPILE_ASSETS_PATH.exists()) {
             if (!EXTRACTED_COMPILE_ASSETS_PATH.mkdirs()) {
                 throw new RuntimeException(new IOException("Failed to create directory " + EXTRACTED_COMPILE_ASSETS_PATH));
@@ -621,6 +629,7 @@ public class BuiltInLibraries {
             new KB().a(testkeyArchivePath, testkeyDirectoryPath);
         }
         extractComposeAssetsIfPresent(progressReceivers);
+        compileAssetsVerified = true;
     }
 
     public static synchronized void extractComposeAssetsIfPresent(@NonNull BuildProgressReceiver... progressReceivers) {
@@ -712,6 +721,33 @@ public class BuiltInLibraries {
         FileUtil.writeFile(manifestListFile.getAbsolutePath(), validLibs.toString());
     }
 
+    public static List<BuiltInLibrary> getAllKnownBuiltInLibraries() {
+        List<BuiltInLibrary> all = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (BuiltInLibrary lib : KNOWN_BUILT_IN_LIBRARIES) {
+            if (seen.add(lib.getName())) {
+                all.add(lib);
+            }
+        }
+        for (String composeLib : getExtractedComposeLibraryNames()) {
+            if (!seen.add(composeLib)) continue;
+            File libDir = new File(EXTRACTED_BUILT_IN_LIBRARIES_PATH, composeLib);
+            File resDir = new File(libDir, "res");
+            String[] resFiles = resDir.isDirectory() ? resDir.list() : null;
+            boolean hasRes = resFiles != null && resFiles.length > 0;
+            String pkg = null;
+            if (hasRes) {
+                File cfg = new File(libDir, "config");
+                if (cfg.exists()) {
+                    String readPkg = FileUtil.readFile(cfg.getAbsolutePath()).trim();
+                    if (!readPkg.isEmpty()) pkg = readPkg;
+                }
+            }
+            all.add(new BuiltInLibrary(composeLib, List.of(), pkg));
+        }
+        return all;
+    }
+
     public static List<String> getExtractedComposeLibraryNames() {
         List<String> result = new ArrayList<>();
         File manifestListFile = new File(EXTRACTED_COMPILE_ASSETS_PATH, "compose_libs.txt");
@@ -798,6 +834,11 @@ public class BuiltInLibraries {
 
         public static Optional<BuiltInLibrary> ofName(String name) {
             for (BuiltInLibrary builtInLibrary : KNOWN_BUILT_IN_LIBRARIES) {
+                if (builtInLibrary.getName().equals(name)) {
+                    return Optional.of(builtInLibrary);
+                }
+            }
+            for (BuiltInLibrary builtInLibrary : getAllKnownBuiltInLibraries()) {
                 if (builtInLibrary.getName().equals(name)) {
                     return Optional.of(builtInLibrary);
                 }

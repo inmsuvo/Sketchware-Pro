@@ -313,6 +313,10 @@
             android:name=".mcp.McpServerService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".build.ApkBuildService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>
