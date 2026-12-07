@@ -72,14 +72,9 @@ class KotlinCompiler(
         }
         mKotlinCacheDir.mkdirs()
 
-        // 6. Build safe CLI arguments (NEVER use -cp; pass -classpath & value as separate elements, skip if empty)
-        val arguments = mutableListOf<String>()
-        if (cleanClasspath.isNotEmpty()) {
-            arguments.add("-classpath")
-            arguments.add(cleanClasspath)
-        }
-        arguments.addAll(filesToCompile.map { it.absolutePath })
-
+        // 6. Populate K2JVMCompilerArguments directly (bypassing CLICompiler.parseArguments reflection
+        //    which breaks under R8 minification when @Argument annotations are stripped)
+        val sourcePaths = filesToCompile.map { it.absolutePath }
         val args = K2JVMCompilerArguments().apply {
             compileJava = false
             includeRuntime = false
@@ -89,6 +84,7 @@ class KotlinCompiler(
             jvmTarget = jvmTargetStr
             kotlinHome = mKotlinHome.absolutePath
             destination = mKotlinCacheDir.absolutePath
+            freeArgs = sourcePaths
             if (cleanClasspath.isNotEmpty()) {
                 classpath = cleanClasspath
             }
@@ -104,7 +100,7 @@ class KotlinCompiler(
                     "ktFiles=${ktFiles.size}, totalSources=${filesToCompile.size}, " +
                     "classpathEntries=${cleanClasspathEntries.size}, plugins=${plugins.map { it.name }}"
             )
-            LogUtil.d(TAG, "kotlinc raw CLI arguments: $arguments")
+            LogUtil.d(TAG, "kotlinc sources: $sourcePaths")
         } else {
             LogUtil.d(
                 TAG,
@@ -120,7 +116,6 @@ class KotlinCompiler(
         var thrown: Throwable? = null
         val thread = Thread(null, {
             try {
-                compiler.parseArguments(arguments.toTypedArray(), args)
                 compiler.exec(collector, Services.EMPTY, args)
             } catch (oom: OutOfMemoryError) {
                 System.gc()

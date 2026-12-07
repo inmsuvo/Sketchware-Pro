@@ -204,3 +204,8 @@
 -keepclassmembers class org.xml.sax.helpers.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -keep class org.jetbrains.kotlin.ir.** { *; }
+
+# Keep Kotlin CLI compiler arguments & @Argument annotations for K2JVMCompiler reflection
+-keep class org.jetbrains.kotlin.cli.common.arguments.** { *; }
+-keepclassmembers class org.jetbrains.kotlin.cli.common.arguments.** { *; }
+-keep @interface org.jetbrains.kotlin.cli.common.arguments.Argument
