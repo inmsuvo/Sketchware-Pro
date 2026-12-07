@@ -97,7 +97,7 @@ def cleanJarDexEntries(File jarFile) {
 }
 
 tasks.configureEach { task ->
-    if (task.name.startsWith("minify") || task.name.contains("R8")) {
+    if (task.name.startsWith("minify") || task.name.contains("R8") || task.name.startsWith("dexBuilder") || task.name.startsWith("mergeExtDex")) {
         task.doFirst {
             project.configurations.findByName("releaseRuntimeClasspath")?.files?.each { file ->
                 if (file.name.contains("bundletool") && file.name.endsWith(".jar") && file.exists()) {

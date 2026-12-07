@@ -116,6 +116,9 @@ class KotlinCompiler(
         var thrown: Throwable? = null
         val thread = Thread(null, {
             try {
+                System.setProperty("idea.use.native.fs.for.win", "false")
+                System.setProperty("idea.io.use.nio2", "true")
+                System.setProperty("java.io.tmpdir", mKotlinHome.absolutePath)
                 compiler.exec(collector, Services.EMPTY, args)
             } catch (oom: OutOfMemoryError) {
                 System.gc()
