@@ -129,16 +129,27 @@ public final class EventBlockCodeMerger {
             String editedJavaCode,
             int startingBlockId
     ) {
+        return mergeEditedJavaWithBlocks(originalSegments, editedJavaCode, startingBlockId, null, null, null);
+    }
+
+    public static ArrayList<BlockBean> mergeEditedJavaWithBlocks(
+            List<BlockSegment> originalSegments,
+            String editedJavaCode,
+            int startingBlockId,
+            String scId,
+            String activityJavaName,
+            List<String> createdMoreBlockNames
+    ) {
         ArrayList<BlockBean> finalBlocks = new ArrayList<>();
         if (editedJavaCode == null || editedJavaCode.trim().isEmpty()) {
             return finalBlocks;
         }
 
-        // Fast path: no original visual blocks -> single ASD block
+        JavaToBlockConverter converter = new JavaToBlockConverter(Math.max(10, startingBlockId));
+
+        // Fast path: no original visual blocks -> smart Java-to-Block + MoreBlock conversion
         if (originalSegments == null || originalSegments.isEmpty()) {
-            BlockBean asd = createAsdBlock(startingBlockId, editedJavaCode.trim());
-            finalBlocks.add(asd);
-            return finalBlocks;
+            return converter.convertJavaChunk(editedJavaCode, scId, activityJavaName, createdMoreBlockNames);
         }
 
         // Normalize edited code lines while keeping original formatting for ASD emission
@@ -201,12 +212,30 @@ public final class EventBlockCodeMerger {
                     prevTopLevel = clonedRoot;
                 }
             } else if (item instanceof String customCode) {
-                BlockBean asd = createAsdBlock(nextId++, customCode);
-                if (prevTopLevel != null) {
-                    prevTopLevel.nextBlock = Integer.parseInt(asd.id);
+                JavaToBlockConverter chunkConverter = new JavaToBlockConverter(nextId);
+                ArrayList<BlockBean> converted = chunkConverter.convertJavaChunk(
+                        customCode, scId, activityJavaName, createdMoreBlockNames);
+                nextId = chunkConverter.getNextId();
+                if (!converted.isEmpty()) {
+                    // Find roots of converted top-level chain (first block is head, walk nextBlock to tail)
+                    BlockBean chunkHead = converted.get(0);
+                    if (prevTopLevel != null) {
+                        prevTopLevel.nextBlock = Integer.parseInt(chunkHead.id);
+                    }
+                    finalBlocks.addAll(converted);
+                    Map<Integer, BlockBean> convById = new HashMap<>();
+                    for (BlockBean cb : converted) {
+                        try { convById.put(Integer.parseInt(cb.id), cb); } catch (Exception ignored) {}
+                    }
+                    BlockBean tail = chunkHead;
+                    Set<Integer> seenTail = new HashSet<>();
+                    while (tail != null && tail.nextBlock >= 0 && seenTail.add(tail.nextBlock)) {
+                        BlockBean nxt = convById.get(tail.nextBlock);
+                        if (nxt == null) break;
+                        tail = nxt;
+                    }
+                    prevTopLevel = tail;
                 }
-                finalBlocks.add(asd);
-                prevTopLevel = asd;
             }
         }
 

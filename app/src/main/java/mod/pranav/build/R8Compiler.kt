@@ -114,7 +114,7 @@ class R8Compiler(
             .setProguardCompatibility(true)
 
         if (configPaths.isNotEmpty()) {
-            builder.addProguardConfigurationFiles(configPaths)
+            builder.addProguardConfigurationFiles(configPaths.toList())
         }
 
         val command = try {

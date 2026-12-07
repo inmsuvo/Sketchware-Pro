@@ -2576,10 +2576,16 @@ public class LogicEditorActivity extends BaseAppCompatActivity implements View.O
             }
         }
 
+        ArrayList<String> createdMoreBlocks = new ArrayList<>();
         ArrayList<BlockBean> mergedBlocks = EventBlockCodeMerger.mergeEditedJavaWithBlocks(
-                pendingDirectEditSegments, editedJavaCode, Math.max(10, o.g)
+                pendingDirectEditSegments, editedJavaCode, Math.max(10, o.g),
+                scId, M != null ? M.getJavaName() : null, createdMoreBlocks
         );
         pendingDirectEditSegments = null;
+        if (!createdMoreBlocks.isEmpty()) {
+            a(8, 0xff8a55d7);
+            SketchwareUtil.toast("Created custom block(s): " + String.join(", ", createdMoreBlocks));
+        }
 
         if (!mergedBlocks.isEmpty()) {
             boolean needToFindRoot = true;
