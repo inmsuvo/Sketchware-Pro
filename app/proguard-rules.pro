@@ -226,3 +226,18 @@
 -keep class com.intellij.psi.tree.** { *; }
 -keep class com.intellij.psi.stubs.** { *; }
 -keep class androidx.compose.compiler.** { *; }
+
+# Keep Kotlin backend/phaser/pipeline/metadata generic signatures & reflection
+# (Fixes Supertype Function1 not found in PhaseFactoriesKt.createModulePhases without keeping IntelliJ Swing classes)
+-keep class kotlin.Metadata { *; }
+-keep class kotlin.jvm.functions.** { *; }
+-keep class org.jetbrains.kotlin.backend.jvm.** { *; }
+-keep class org.jetbrains.kotlin.backend.common.** { *; }
+-keep class org.jetbrains.kotlin.config.** { *; }
+-keep class org.jetbrains.kotlin.cli.pipeline.** { *; }
+-keep class org.jetbrains.kotlin.metadata.** { *; }
+-keep class org.jetbrains.kotlin.load.kotlin.** { *; }
+-keep class org.jetbrains.kotlin.serialization.** { *; }
+-keep class org.jetbrains.kotlin.builtins.** { *; }
+-keep class org.jetbrains.kotlin.fir.extensions.** { *; }
+-keep class org.jetbrains.kotlin.fir.pipeline.** { *; }
