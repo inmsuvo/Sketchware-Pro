@@ -98,6 +98,66 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             }
             """;
 
+    private static final String KT_OBJECT_TEMPLATE = """
+            package %s
+            
+            object %s {
+               \s
+            }
+            """;
+
+    private static final String COMPOSE_ACTIVITY_TEMPLATE = """
+            package %s
+            
+            import android.os.Bundle
+            import androidx.activity.ComponentActivity
+            import androidx.activity.compose.setContent
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Button
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Surface
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.runtime.getValue
+            import androidx.compose.runtime.mutableIntStateOf
+            import androidx.compose.runtime.remember
+            import androidx.compose.runtime.setValue
+            import androidx.compose.ui.Alignment
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+            
+            class %s : ComponentActivity() {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    setContent {
+                        MaterialTheme {
+                            Surface(modifier = Modifier.fillMaxSize()) {
+                                SampleComposeScreen()
+                            }
+                        }
+                    }
+                }
+            }
+            
+            @Composable
+            fun SampleComposeScreen() {
+                var count by remember { mutableIntStateOf(0) }
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(text = "Hello Jetpack Compose! Count: $count")
+                    Button(onClick = { count++ }, modifier = Modifier.padding(top = 12.dp)) {
+                        Text("Increment")
+                    }
+                }
+            }
+            """;
+
     private final ArrayList<String> currentTree = new ArrayList<>();
     ManageFileBinding binding;
     private String current_path;
@@ -221,6 +281,12 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
                 } else if (checkedChipId == R.id.chip_kotlin_activity) {
                     newFileContent = String.format(KT_ACTIVITY_TEMPLATE, packageName, name);
                     extension = ".kt";
+                } else if (checkedChipId == R.id.chip_kotlin_object) {
+                    newFileContent = String.format(KT_OBJECT_TEMPLATE, packageName, name);
+                    extension = ".kt";
+                } else if (checkedChipId == R.id.chip_compose_activity) {
+                    newFileContent = String.format(COMPOSE_ACTIVITY_TEMPLATE, packageName, name);
+                    extension = ".kt";
                 } else if (checkedChipId == R.id.chip_folder) {
                     isFolder = true;
                     extension = "";
@@ -260,6 +326,8 @@ public class ManageJavaActivity extends BaseAppCompatActivity {
             dialogBinding.chipJavaActivity.setVisibility(View.VISIBLE);
             dialogBinding.chipKotlinClass.setVisibility(View.VISIBLE);
             dialogBinding.chipKotlinActivity.setVisibility(View.VISIBLE);
+            dialogBinding.chipKotlinObject.setVisibility(View.VISIBLE);
+            dialogBinding.chipComposeActivity.setVisibility(View.VISIBLE);
         });
 
         dialog.show();

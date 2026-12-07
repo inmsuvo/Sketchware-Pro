@@ -100,5 +100,21 @@
             android:visibility="gone"
             tools:visibility="visible" />
 
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_kotlin_object"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Kotlin Object"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <com.google.android.material.chip.Chip
+            android:id="@+id/chip_compose_activity"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Compose Activity"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
     </com.google.android.material.chip.ChipGroup>
 </LinearLayout>

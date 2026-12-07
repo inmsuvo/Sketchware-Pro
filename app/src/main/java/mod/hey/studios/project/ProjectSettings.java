@@ -37,6 +37,7 @@ public class ProjectSettings {
      * Setting to enable view binding in the project
      */
     public static final String SETTING_ENABLE_VIEWBINDING = "enable_viewbinding";
+    public static final String SETTING_ENABLE_COMPOSE = "enable_compose";
 
     /**
      * Setting for the final app's {@link Application} class

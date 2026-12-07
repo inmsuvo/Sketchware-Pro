@@ -9,7 +9,9 @@ import android.view.View;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
+import mod.hey.studios.compiler.kotlin.ComposeDependencyManager;
 import pro.sketchware.databinding.DialogProjectSettingsBinding;
+import pro.sketchware.utility.SketchwareUtil;
 
 public class ProjectSettingsDialog {
 
@@ -39,14 +41,17 @@ public class ProjectSettingsDialog {
         binding.etTargetSdkVersion.setText(settings.getValue(ProjectSettings.SETTING_TARGET_SDK_VERSION, String.valueOf(VAR_DEFAULT_TARGET_SDK_VERSION)));
         binding.etApplicationClassName.setText(settings.getValue(ProjectSettings.SETTING_APPLICATION_CLASS, ".SketchApplication"));
 
+        boolean wasComposeEnabled = settings.getValue(ProjectSettings.SETTING_ENABLE_COMPOSE, "false").equals("true");
         binding.cbEnableViewbinding.setChecked(
                 settings.getValue(ProjectSettings.SETTING_ENABLE_VIEWBINDING, "false").equals("true"));
+        binding.cbEnableCompose.setChecked(wasComposeEnabled);
         binding.cbRemoveOldMethods.setChecked(
                 settings.getValue(ProjectSettings.SETTING_DISABLE_OLD_METHODS, "true").equals("true"));
         binding.cbUseNewMaterialComponentsAppTheme.setChecked(
                 settings.getValue(ProjectSettings.SETTING_ENABLE_BRIDGELESS_THEMES, "false").equals("true"));
 
         binding.enableViewbinding.setOnClickListener(v -> binding.cbEnableViewbinding.performClick());
+        binding.enableCompose.setOnClickListener(v -> binding.cbEnableCompose.performClick());
         binding.removeOldMethods.setOnClickListener(v -> binding.cbRemoveOldMethods.performClick());
         binding.useNewMaterialComponentsAppTheme.setOnClickListener(v -> binding.cbUseNewMaterialComponentsAppTheme.performClick());
 
@@ -54,6 +59,7 @@ public class ProjectSettingsDialog {
         binding.etTargetSdkVersion.setTag(ProjectSettings.SETTING_TARGET_SDK_VERSION);
         binding.etApplicationClassName.setTag(ProjectSettings.SETTING_APPLICATION_CLASS);
         binding.cbEnableViewbinding.setTag(ProjectSettings.SETTING_ENABLE_VIEWBINDING);
+        binding.cbEnableCompose.setTag(ProjectSettings.SETTING_ENABLE_COMPOSE);
         binding.cbRemoveOldMethods.setTag(ProjectSettings.SETTING_DISABLE_OLD_METHODS);
         binding.cbUseNewMaterialComponentsAppTheme.setTag(ProjectSettings.SETTING_ENABLE_BRIDGELESS_THEMES);
 
@@ -64,13 +70,32 @@ public class ProjectSettingsDialog {
                 binding.etTargetSdkVersion,
                 binding.etApplicationClassName,
                 binding.cbEnableViewbinding,
+                binding.cbEnableCompose,
                 binding.cbRemoveOldMethods,
                 binding.cbUseNewMaterialComponentsAppTheme
         };
 
         binding.save.setOnClickListener(v -> {
+            boolean nowComposeEnabled = binding.cbEnableCompose.isChecked();
             settings.setValues(preferences);
             dialog.dismiss();
+            if (nowComposeEnabled && !wasComposeEnabled) {
+                SketchwareUtil.toast("Setting up Jetpack Compose plugin & libraries in background...");
+                ComposeDependencyManager.setupComposeForProject(settings.sc_id, new ComposeDependencyManager.ProgressCallback() {
+                    @Override
+                    public void onStatus(String message) {
+                        activity.runOnUiThread(() -> SketchwareUtil.toast(message));
+                    }
+
+                    @Override
+                    public void onComplete(boolean success, String summary) {
+                        activity.runOnUiThread(() -> {
+                            if (success) SketchwareUtil.toast(summary);
+                            else SketchwareUtil.toastError(summary);
+                        });
+                    }
+                });
+            }
         });
         binding.cancel.setOnClickListener(v -> dialog.dismiss());
 
