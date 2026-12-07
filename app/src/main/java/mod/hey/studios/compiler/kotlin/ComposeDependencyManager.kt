@@ -68,8 +68,6 @@ object ComposeDependencyManager {
 
     @JvmStatic
     fun isComposeReady(scId: String): Boolean {
-        val plugin = getCachedComposePluginJar()
-        if (!plugin.exists() || plugin.length() < 100_000L) return false
         val mll = ManageLocalLibrary(scId)
         val enabled = mll.list.mapNotNull { it["name"]?.toString() }
         val hasRuntime = enabled.any { it.contains("runtime-android") }

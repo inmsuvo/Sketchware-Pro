@@ -120,6 +120,9 @@ dependencies {
     implementation libs.ecj
 
     implementation libs.bundles.kotlin.compiler
+    implementation("org.jetbrains.kotlin:kotlin-compose-compiler-plugin:2.1.21") {
+        transitive = false
+    }
     compileOnly libs.kotlin.compiler
 
     implementation libs.dependencyresolver
