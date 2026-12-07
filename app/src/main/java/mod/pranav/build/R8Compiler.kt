@@ -136,11 +136,11 @@ class R8Compiler(
             Thread(
                 null,
                 {
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
                     runnable.run()
                 },
                 "r8-bg-worker",
-                4L * 1024L * 1024L
+                6L * 1024L * 1024L
             )
         }
 

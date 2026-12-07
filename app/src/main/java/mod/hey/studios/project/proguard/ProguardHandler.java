@@ -280,7 +280,7 @@ public class ProguardHandler {
             } catch (NumberFormatException ignored) {
             }
         }
-        return Math.max(1, Math.min(2, cores / 2));
+        return 1;
     }
 
     public boolean isShrinkingEnabled() {
@@ -478,8 +478,16 @@ public class ProguardHandler {
     }
 
     private static boolean isDeviceFailure(Throwable t) {
-        for (int i = 0; t != null && i < 6; i++) {
+        for (int i = 0; t != null && i < 8; i++) {
             if (t instanceof VirtualMachineError || t instanceof RejectedExecutionException) return true;
+            String msg = t.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase();
+                if (lower.contains("out of memory") || lower.contains("gc overhead")
+                        || lower.contains("pthread") || lower.contains("cannot allocate")) {
+                    return true;
+                }
+            }
             t = t.getCause();
         }
         return false;

@@ -63,7 +63,6 @@ import mod.hilal.saif.android_manifest.AndroidManifestInjector;
 import mod.jbk.code.CodeEditorColorSchemes;
 import mod.jbk.code.CodeEditorLanguages;
 import pro.sketchware.R;
-import pro.sketchware.editor.EditorSnippetsHelper;
 import pro.sketchware.editor.LiveDiagnosticsManager;
 import pro.sketchware.editor.SmartCompletionLanguage;
 import pro.sketchware.mcp.DirectJavaClassManager;
@@ -636,7 +635,6 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                 toolbarMenu.add(Menu.NONE, 4, Menu.NONE, R.string.common_word_layout_preview);
             }
             toolbarMenu.add(Menu.NONE, 5, Menu.NONE, R.string.msg_find_amp_replace);
-            toolbarMenu.add(Menu.NONE, 14, Menu.NONE, "Insert Snippet");
             toolbarMenu.add(Menu.NONE, 15, Menu.NONE, "Go to Line");
             toolbarMenu.add(Menu.NONE, 6, Menu.NONE, R.string.common_word_word_wrap).setCheckable(true).setChecked(local_pref.getBoolean("act_ww", false));
             toolbarMenu.add(Menu.NONE, 7, Menu.NONE, R.string.common_word_pretty_print);
@@ -665,12 +663,8 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                         save();
                         break;
 
-                    case 14: // Insert Snippet
-                        EditorSnippetsHelper.showInsertSnippetDialog(this, binding.editor, languageId, title);
-                        break;
-
                     case 15: // Go to Line
-                        EditorSnippetsHelper.showGoToLineDialog(this, binding.editor);
+                        showGoToLineDialog();
                         break;
 
                     case 7: // Pretty print
@@ -886,6 +880,29 @@ public class SrcCodeEditor extends BaseAppCompatActivity {
                     ColorUtils.calculateLuminance(bg) < 0.5f ? 0xFF8A8A8A : 0xFF616161);
         }
     }
+    private void showGoToLineDialog() {
+        int totalLines = Math.max(1, binding.editor.getText().getLineCount());
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setHint("1 - " + totalLines);
+        android.widget.FrameLayout wrapper = new android.widget.FrameLayout(this);
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        wrapper.setPadding(pad, pad / 2, pad, 0);
+        wrapper.addView(input);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Go to Line (1 - " + totalLines + ")")
+                .setView(wrapper)
+                .setPositiveButton("Go", (d, w) -> {
+                    try {
+                        int line = Integer.parseInt(input.getText().toString().trim());
+                        binding.editor.jumpToLine(Math.max(1, Math.min(line, totalLines)) - 1);
+                    } catch (NumberFormatException ignored) {
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void showDiagnosticsDialog() {
         if (currentIssues == null || currentIssues.isEmpty()) {
             SketchwareUtil.toast("No syntax errors or warnings");

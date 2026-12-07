@@ -121,6 +121,7 @@ import mod.jbk.build.IncrementalBuildCache;
 import pro.sketchware.build.ApkBuildService;
 import pro.sketchware.build.BuildMonitorBottomSheet;
 import pro.sketchware.build.BuildSessionManager;
+import pro.sketchware.git.GitHubSyncManager;
 import pro.sketchware.build.ProjectInspectorDialog;
 import mod.jbk.diagnostic.CompileErrorSaver;
 import mod.jbk.diagnostic.MissingFileException;
@@ -1265,6 +1266,10 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
      */
     void toCodeShrinkingManager() {
         launchActivity(CodeShrinkingActivity.class, null);
+    }
+
+    void toGitHubSync() {
+        GitHubSyncManager.showPushDialog(this, sc_id, q);
     }
 
     void toMcpManager() {

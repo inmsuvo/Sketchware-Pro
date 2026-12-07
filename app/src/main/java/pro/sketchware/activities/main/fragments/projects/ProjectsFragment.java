@@ -45,7 +45,13 @@ import a.a.a.lC;
 import dev.chrisbanes.insetter.Insetter;
 import mod.hey.studios.project.ProjectTracker;
 import mod.hey.studios.project.backup.BackupRestoreManager;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import dev.pranav.filepicker.FilePickerCallback;
+import dev.pranav.filepicker.FilePickerDialogFragment;
+import dev.pranav.filepicker.FilePickerOptions;
 import pro.sketchware.R;
+import pro.sketchware.git.AndroidStudioProjectImporter;
+import pro.sketchware.utility.SketchwareUtil;
 import pro.sketchware.activities.main.activities.MainActivity;
 import pro.sketchware.databinding.MyprojectsBinding;
 import pro.sketchware.databinding.SortProjectDialogBinding;
@@ -124,7 +130,60 @@ public class ProjectsFragment extends DA {
     }
 
     public void restoreProject() {
-        new BackupRestoreManager(getActivity(), this).restore();
+        if (getActivity() == null) return;
+        String[] options = new String[]{
+                "Restore Sketchware Backup (.swb)",
+                "Import Android Studio Project (.zip)",
+                "Clone from GitHub (URL)"
+        };
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Import / Restore Project")
+                .setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        new BackupRestoreManager(getActivity(), this).restore();
+                    } else if (which == 1) {
+                        pickAndImportAndroidStudioZip();
+                    } else {
+                        AndroidStudioProjectImporter.showGitCloneDialog(getActivity(), new AndroidStudioProjectImporter.ImportCallback() {
+                            @Override
+                            public void onImportSuccess(String scId, String projectName) {
+                                SketchwareUtil.toast("Imported: " + projectName);
+                                refreshProjectsList();
+                            }
+
+                            @Override
+                            public void onImportError(String errorMessage) {
+                                SketchwareUtil.toastError("Clone failed: " + errorMessage);
+                            }
+                        });
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void pickAndImportAndroidStudioZip() {
+        FilePickerOptions opts = new FilePickerOptions();
+        opts.setMultipleSelection(false);
+        opts.setExtensions(new String[]{"zip"});
+        opts.setTitle("Select Android Studio Project (.zip)");
+        FilePickerCallback cb = files -> {
+            if (files.isEmpty() || getActivity() == null) return;
+            AndroidStudioProjectImporter.importZipWithDialog(getActivity(), files.get(0),
+                    new AndroidStudioProjectImporter.ImportCallback() {
+                        @Override
+                        public void onImportSuccess(String scId, String projectName) {
+                            SketchwareUtil.toast("Imported: " + projectName);
+                            refreshProjectsList();
+                        }
+
+                        @Override
+                        public void onImportError(String errorMessage) {
+                            SketchwareUtil.toastError("Import failed: " + errorMessage);
+                        }
+                    });
+        };
+        new FilePickerDialogFragment(opts, cb).show(getChildFragmentManager(), "as_zip_picker");
     }
 
     @Override
