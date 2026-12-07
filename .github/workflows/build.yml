@@ -119,12 +119,7 @@ jobs:
           (github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both'))
         env:
           SKETCHUB_API_KEY: ${{ secrets.SKETCHUB_API_KEY }}
-        run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            ./gradlew assembleRelease
-          else
-            ./gradlew assembleRelease -x uploadCrashlyticsMappingFileRelease
-          fi
+        run: ./gradlew assembleRelease
 
       - name: Build Debug APK
         if: >
