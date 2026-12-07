@@ -26,7 +26,15 @@ public class KotlinCompilerBridge {
             builtInLibraryManager.addLibrary(BuiltInLibraries.JETBRAINS_KOTLIN_STDLIB);
         }
         if (composeEnabled) {
+            // Link all required runtime libraries that are ALREADY built into Sketchware Pro's libs.zip / dexs.zip
             builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_ACTIVITY);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_CUSTOMVIEW_POOLINGCONTAINER);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_EMOJI2);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_STARTUP_RUNTIME);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_GRAPHICS_SHAPES_ANDROID);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.JETBRAINS_KOTLINX_COROUTINES_ANDROID);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_LIFECYCLE_PROCESS);
+            builtInLibraryManager.addLibrary(BuiltInLibraries.ANDROIDX_CORE_RUNTIME);
             for (String composeLib : BuiltInLibraries.getExtractedComposeLibraryNames()) {
                 builtInLibraryManager.addLibrary(composeLib);
             }
