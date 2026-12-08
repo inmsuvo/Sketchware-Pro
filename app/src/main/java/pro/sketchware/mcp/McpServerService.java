@@ -50,9 +50,21 @@ public class McpServerService extends Service {
             return START_NOT_STICKY;
         }
 
-        String scId = intent != null ? intent.getStringExtra(EXTRA_SC_ID) : SketchwareMcpServer.getInstance().getActiveScId();
-        int port = intent != null ? intent.getIntExtra(EXTRA_PORT, SketchwareMcpServer.DEFAULT_PORT) : SketchwareMcpServer.DEFAULT_PORT;
-        String apiKey = intent != null ? intent.getStringExtra(EXTRA_API_KEY) : "";
+        android.content.SharedPreferences sp = getSharedPreferences("sw_mcp_service_state", MODE_PRIVATE);
+        String scId;
+        int port;
+        String apiKey;
+        if (intent != null && intent.hasExtra(EXTRA_SC_ID)) {
+            scId = intent.getStringExtra(EXTRA_SC_ID);
+            port = intent.getIntExtra(EXTRA_PORT, SketchwareMcpServer.DEFAULT_PORT);
+            apiKey = intent.getStringExtra(EXTRA_API_KEY);
+            if (apiKey == null) apiKey = "";
+            sp.edit().putString("sc_id", scId != null ? scId : "").putInt("port", port).putString("api_key", apiKey).apply();
+        } else {
+            scId = sp.getString("sc_id", SketchwareMcpServer.getInstance().getActiveScId());
+            port = sp.getInt("port", SketchwareMcpServer.DEFAULT_PORT);
+            apiKey = sp.getString("api_key", SketchwareMcpServer.getInstance().getApiKey());
+        }
 
         Notification notification = buildNotification(scId, port);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

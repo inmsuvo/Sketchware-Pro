@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
@@ -103,27 +104,59 @@ public final class SketchwareMcpServer {
         this.currentPort = port;
         this.apiKey = normalizedKey;
         this.sessionId = UUID.randomUUID().toString();
-        this.serverSocket = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"));
+        ServerSocket ss = new ServerSocket();
+        ss.setReuseAddress(true);
+        ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 64);
+        this.serverSocket = ss;
         this.workerPool = Executors.newCachedThreadPool();
         this.running = true;
+        startAcceptLoop();
+        notifyStatus(null);
+    }
 
+    private void startAcceptLoop() {
         this.acceptThread = new Thread(() -> {
-            while (running && serverSocket != null && !serverSocket.isClosed()) {
+            while (running) {
+                ServerSocket ss = this.serverSocket;
+                if (ss == null || ss.isClosed()) break;
                 try {
-                    Socket client = serverSocket.accept();
+                    Socket client = ss.accept();
                     ExecutorService pool = workerPool;
-                    if (pool != null && !pool.isShutdown()) {
-                        pool.execute(() -> handleClient(client));
-                    } else {
-                        client.close();
+                    if (pool == null || pool.isShutdown()) {
+                        pool = Executors.newCachedThreadPool();
+                        workerPool = pool;
                     }
-                } catch (IOException ignored) {
+                    pool.execute(() -> handleClient(client));
+                } catch (Throwable t) {
+                    if (!running) break;
+                    try { Thread.sleep(100); } catch (InterruptedException ignored) {}
                 }
             }
         }, "Sketchware-MCP-Accept");
         this.acceptThread.setDaemon(true);
         this.acceptThread.start();
-        notifyStatus(null);
+    }
+
+    public synchronized void ensureAlive() {
+        if (!running) return;
+        boolean socketDead = (serverSocket == null || serverSocket.isClosed());
+        boolean threadDead = (acceptThread == null || !acceptThread.isAlive());
+        if (socketDead || threadDead) {
+            try {
+                if (serverSocket != null && !serverSocket.isClosed()) {
+                    try { serverSocket.close(); } catch (IOException ignored) {}
+                }
+                ServerSocket ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), currentPort), 64);
+                this.serverSocket = ss;
+                if (workerPool == null || workerPool.isShutdown()) {
+                    workerPool = Executors.newCachedThreadPool();
+                }
+                startAcceptLoop();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public synchronized void stop() {
@@ -243,15 +276,21 @@ public final class SketchwareMcpServer {
                 return;
             }
 
-            int contentLength = 0;
-            String cl = headers.get("content-length");
-            if (cl != null) {
-                try {
-                    contentLength = Integer.parseInt(cl);
-                } catch (NumberFormatException ignored) {
+            byte[] bodyBytes;
+            String te = headers.get("transfer-encoding");
+            if (te != null && te.toLowerCase(Locale.US).contains("chunked")) {
+                bodyBytes = readChunkedBody(in);
+            } else {
+                int contentLength = 0;
+                String cl = headers.get("content-length");
+                if (cl != null) {
+                    try {
+                        contentLength = Integer.parseInt(cl);
+                    } catch (NumberFormatException ignored) {
+                    }
                 }
+                bodyBytes = readExactBytes(in, contentLength);
             }
-            byte[] bodyBytes = readExactBytes(in, contentLength);
             String body = new String(bodyBytes, StandardCharsets.UTF_8).trim();
 
             if ("POST".equals(method) && ("/mcp".equals(path) || "/messages".equals(path) || "/".equals(path))) {
@@ -268,7 +307,13 @@ public final class SketchwareMcpServer {
             writeHttpResponse(out, 404, "Not Found", "application/json",
                     "{\"error\":\"Not found. Use POST /mcp or GET /health\"}".getBytes(StandardCharsets.UTF_8),
                     activeSession);
-        } catch (Exception ignored) {
+        } catch (Throwable t) {
+            try {
+                String err = jsonRpcError(null, -32603, t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+                writeHttpResponse(socket.getOutputStream(), 500, "Internal Server Error",
+                        "application/json", err.getBytes(StandardCharsets.UTF_8), this.sessionId);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -391,6 +436,30 @@ public final class SketchwareMcpServer {
         }
         if (b == -1 && baos.size() == 0) return null;
         return baos.toString(StandardCharsets.UTF_8.name());
+    }
+
+    private static byte[] readChunkedBody(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        while (true) {
+            String sizeLine = readLine(in);
+            if (sizeLine == null) break;
+            int semi = sizeLine.indexOf(';');
+            if (semi >= 0) sizeLine = sizeLine.substring(0, semi);
+            int chunkSize;
+            try {
+                chunkSize = Integer.parseInt(sizeLine.trim(), 16);
+            } catch (NumberFormatException e) {
+                break;
+            }
+            if (chunkSize <= 0) {
+                readLine(in);
+                break;
+            }
+            byte[] chunk = readExactBytes(in, chunkSize);
+            out.write(chunk);
+            readLine(in);
+        }
+        return out.toByteArray();
     }
 
     private static byte[] readExactBytes(InputStream in, int length) throws IOException {

@@ -291,6 +291,10 @@ public class ApkBuildService extends Service implements BuildProgressReceiver {
     }
 
     private void finishService() {
+        try {
+            pro.sketchware.mcp.SketchwareMcpServer.getInstance().ensureAlive();
+        } catch (Throwable ignored) {
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } else {
