@@ -670,6 +670,15 @@ public class DesignActivity extends BaseAppCompatActivity implements View.OnClic
         } else {
             sc_id = savedInstanceState.getString("sc_id");
         }
+        if (sc_id == null || sc_id.isEmpty()) {
+            String fallbackId = BuildSessionManager.get().getScId();
+            if (fallbackId != null && !fallbackId.isEmpty()) {
+                sc_id = fallbackId;
+            } else {
+                finish();
+                return;
+            }
+        }
 
         r = new DB(getApplicationContext(), "P1");
         t = new DB(getApplicationContext(), "P12");

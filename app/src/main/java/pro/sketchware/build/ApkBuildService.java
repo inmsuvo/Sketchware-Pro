@@ -316,6 +316,10 @@ public class ApkBuildService extends Service implements BuildProgressReceiver {
                 this, 0, cancelIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Intent openIntent = new Intent(this, DesignActivity.class);
+        String activeId = BuildSessionManager.get().getScId();
+        if (activeId != null && !activeId.isEmpty()) {
+            openIntent.putExtra("sc_id", activeId);
+        }
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(
                 this, 1, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -339,6 +343,10 @@ public class ApkBuildService extends Service implements BuildProgressReceiver {
     private void postResultNotification(boolean success, String text) {
         if (notificationManager == null) return;
         Intent openIntent = new Intent(this, DesignActivity.class);
+        String activeId = BuildSessionManager.get().getScId();
+        if (activeId != null && !activeId.isEmpty()) {
+            openIntent.putExtra("sc_id", activeId);
+        }
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(
                 this, 2, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
