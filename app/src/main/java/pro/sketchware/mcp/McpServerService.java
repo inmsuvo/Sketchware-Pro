@@ -51,14 +51,14 @@ public class McpServerService extends Service {
         }
 
         android.content.SharedPreferences sp = getSharedPreferences("sw_mcp_service_state", MODE_PRIVATE);
-        String scId;
-        int port;
-        String apiKey;
+        final String scId;
+        final int port;
+        final String apiKey;
         if (intent != null && intent.hasExtra(EXTRA_SC_ID)) {
             scId = intent.getStringExtra(EXTRA_SC_ID);
             port = intent.getIntExtra(EXTRA_PORT, SketchwareMcpServer.DEFAULT_PORT);
-            apiKey = intent.getStringExtra(EXTRA_API_KEY);
-            if (apiKey == null) apiKey = "";
+            String rawKey = intent.getStringExtra(EXTRA_API_KEY);
+            apiKey = rawKey != null ? rawKey : "";
             sp.edit().putString("sc_id", scId != null ? scId : "").putInt("port", port).putString("api_key", apiKey).apply();
         } else {
             scId = sp.getString("sc_id", SketchwareMcpServer.getInstance().getActiveScId());
